@@ -5,11 +5,13 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   ManyToOne,
+  OneToMany,
   JoinColumn,
 } from 'typeorm';
 import { User } from '../users/user.entity';
 import { Client } from '../clients/client.entity';
 import { Project } from '../projects/project.entity';
+import { InvoiceItem } from './invoice-item.entity';
 
 export enum InvoiceStatus {
   DRAFT = 'draft',
@@ -62,6 +64,9 @@ export class Invoice {
 
   @Column({ nullable: true })
   projectId: string;
+
+  @OneToMany(() => InvoiceItem, (item) => item.invoice, { cascade: true })
+  items: InvoiceItem[];
 
   @CreateDateColumn()
   createdAt: Date;
