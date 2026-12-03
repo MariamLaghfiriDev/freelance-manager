@@ -24,7 +24,7 @@ export class InvoiceItem {
   @Column({ type: 'decimal', precision: 10, scale: 2 })
   total: number;
 
-  @ManyToOne(() => Invoice, { onDelete: 'CASCADE' })
+  @ManyToOne(() => Invoice, (invoice) => invoice.items, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'invoiceId' })
   invoice: Invoice;
 

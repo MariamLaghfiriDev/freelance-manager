@@ -6,6 +6,7 @@ import {
   Delete,
   Body,
   Param,
+  Query,
   UseGuards,
   HttpCode,
   HttpStatus,
@@ -16,6 +17,7 @@ import { UpdateClientDto } from './dto/update-client.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { GetUser } from '../common/decorators/get-user.decorator';
 import { User } from '../users/user.entity';
+import { PaginationDto } from '../common/dto/pagination.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('clients')
@@ -28,8 +30,8 @@ export class ClientsController {
   }
 
   @Get()
-  findAll(@GetUser() user: User) {
-    return this.clientsService.findAll(user.id);
+  findAll(@GetUser() user: User, @Query() pagination: PaginationDto) {
+    return this.clientsService.findAll(user.id, pagination);
   }
 
   @Get(':id')

@@ -18,6 +18,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { GetUser } from '../common/decorators/get-user.decorator';
 import { User } from '../users/user.entity';
 import { InvoiceStatus } from './invoice.entity';
+import { PaginationDto } from '../common/dto/pagination.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('invoices')
@@ -33,8 +34,9 @@ export class InvoicesController {
   findAll(
     @GetUser() user: User,
     @Query('status') status?: InvoiceStatus,
+    @Query() pagination?: PaginationDto,
   ) {
-    return this.invoicesService.findAll(user.id, status);
+    return this.invoicesService.findAll(user.id, status, pagination);
   }
 
   @Get(':id')

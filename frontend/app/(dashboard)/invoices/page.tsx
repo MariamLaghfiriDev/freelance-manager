@@ -1,0 +1,373 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import api from "@/lib/axios";
+import toast from "react-hot-toast";
+
+interface Client { id: string; fullName: string; }
+interface Project { id: string; title: string; }
+interface InvoiceItem { description: string; quantity: number; unitPrice: number; }
+interface Invoice {
+  id: string;
+  invoiceNumber: string;
+  status: string;
+  dueDate: string;
+  totalAmount: number;
+  notes: string | null;
+  clientId: string;
+  projectId: string | null;
+  client: Client | null;
+  items: InvoiceItem[];
+}
+
+const STATUSES = ["all", "draft", "sent", "paid", "overdue"];
+const STATUS_LABELS: Record<string, string> = { all: "All", draft: "Draft", sent: "Sent", paid: "Paid", overdue: "Overdue" };
+const STATUS_COLORS: Record<string, string> = {
+  draft: "bg-gray-100 text-gray-500",
+  sent: "bg-blue-100 text-blue-700",
+  paid: "bg-green-100 text-green-700",
+  overdue: "bg-red-100 text-red-600",
+};
+
+const EMPTY_ITEM: InvoiceItem = { description: "", quantity: 1, unitPrice: 0 };
+
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4">
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 sticky top-0 bg-white rounded-t-2xl z-10">
+          <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors">
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        <div className="px-6 py-5">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export default function InvoicesPage() {
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [clients, setClients] = useState<Client[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [filter, setFilter] = useState("all");
+  const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<Invoice | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const [form, setForm] = useState({
+    clientId: "", projectId: "", dueDate: "", status: "draft", notes: "",
+  });
+  const [items, setItems] = useState<InvoiceItem[]>([{ ...EMPTY_ITEM }]);
+
+  async function load(p = page, status = filter) {
+    try {
+      const params: Record<string, string | number> = { page: p, limit: 20 };
+      if (status !== "all") params.status = status;
+      const [invRes, clientRes, projRes] = await Promise.all([
+        api.get<{ data: Invoice[]; total: number; page: number; totalPages: number }>("/invoices", { params }),
+        api.get<{ data: Client[] }>("/clients", { params: { limit: 100 } }),
+        api.get<{ data: Project[] }>("/projects", { params: { limit: 100 } }),
+      ]);
+      setInvoices(invRes.data.data);
+      setTotal(invRes.data.total);
+      setPage(invRes.data.page);
+      setTotalPages(invRes.data.totalPages);
+      setClients(clientRes.data.data);
+      setProjects(projRes.data.data);
+    } catch { toast.error("Failed to load invoices"); }
+    finally { setLoading(false); }
+  }
+
+  useEffect(() => { load(); }, []);
+
+  function changeFilter(status: string) {
+    setFilter(status);
+    setPage(1);
+    load(1, status);
+  }
+
+  const visible = invoices;
+
+  function openAdd() {
+    setEditing(null);
+    setForm({ clientId: "", projectId: "", dueDate: "", status: "draft", notes: "" });
+    setItems([{ ...EMPTY_ITEM }]);
+    setShowForm(true);
+  }
+
+  function openEdit(inv: Invoice) {
+    setEditing(inv);
+    setForm({
+      clientId: inv.clientId,
+      projectId: inv.projectId ?? "",
+      dueDate: inv.dueDate.slice(0, 10),
+      status: inv.status,
+      notes: inv.notes ?? "",
+    });
+    setItems(inv.items.length > 0 ? inv.items.map((i) => ({ description: i.description, quantity: Number(i.quantity), unitPrice: Number(i.unitPrice) })) : [{ ...EMPTY_ITEM }]);
+    setShowForm(true);
+  }
+
+  function updateItem(idx: number, key: keyof InvoiceItem, val: string) {
+    setItems((prev) => prev.map((item, i) =>
+      i === idx ? { ...item, [key]: key === "description" ? val : Number(val) } : item
+    ));
+  }
+
+  function addItem() { setItems((prev) => [...prev, { ...EMPTY_ITEM }]); }
+  function removeItem(idx: number) { setItems((prev) => prev.filter((_, i) => i !== idx)); }
+
+  const itemsTotal = items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (items.some((i) => !i.description)) return toast.error("All items need a description");
+    setSaving(true);
+    const payload = {
+      ...form,
+      projectId: form.projectId || undefined,
+      notes: form.notes || undefined,
+      items,
+    };
+    try {
+      if (editing) {
+        await api.patch(`/invoices/${editing.id}`, payload);
+        toast.success("Invoice updated");
+      } else {
+        await api.post("/invoices", payload);
+        toast.success("Invoice created");
+      }
+      setShowForm(false);
+      load(page, filter);
+    } catch { toast.error("Failed to save invoice"); }
+    finally { setSaving(false); }
+  }
+
+  async function handleDelete(id: string) {
+    setDeletingId(id);
+    try {
+      await api.delete(`/invoices/${id}`);
+      toast.success("Invoice deleted");
+      load(page, filter);
+    } catch { toast.error("Failed to delete invoice"); }
+    finally { setDeletingId(null); }
+  }
+
+  return (
+    <div className="max-w-5xl space-y-6">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-semibold text-gray-900">Invoices</h1>
+          <p className="text-sm text-gray-400 mt-0.5">{total} {filter === "all" ? "total" : STATUS_LABELS[filter].toLowerCase()}</p>
+        </div>
+        <button onClick={openAdd} className="flex items-center gap-2 bg-[#c8a97e] hover:bg-[#b8935f] text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          New Invoice
+        </button>
+      </div>
+
+      {/* Filter tabs */}
+      <div className="flex gap-1 bg-gray-100 p-1 rounded-lg w-fit">
+        {STATUSES.map((s) => (
+          <button key={s} onClick={() => changeFilter(s)}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${filter === s ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-700"}`}>
+            {STATUS_LABELS[s]}
+          </button>
+        ))}
+      </div>
+
+      {/* Table */}
+      <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
+        {loading ? (
+          <div className="flex items-center justify-center h-48">
+            <div className="w-6 h-6 rounded-full border-2 border-[#c8a97e] border-t-transparent animate-spin" />
+          </div>
+        ) : visible.length === 0 ? (
+          <div className="flex flex-col items-center justify-center h-48">
+            <p className="text-sm text-gray-400">No invoices found</p>
+            {filter === "all" && <button onClick={openAdd} className="mt-2 text-sm text-[#c8a97e] hover:underline">Create your first invoice</button>}
+          </div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-gray-100 bg-gray-50/60">
+                <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Invoice</th>
+                <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Client</th>
+                <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Due</th>
+                <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Amount</th>
+                <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Status</th>
+                <th className="px-5 py-3" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-50">
+              {visible.map((inv) => (
+                <tr key={inv.id} className="hover:bg-gray-50/60 transition-colors">
+                  <td className="px-5 py-3.5">
+                    <Link href={`/invoices/${inv.id}`} className="font-medium text-gray-900 hover:text-[#c8a97e] transition-colors">
+                      {inv.invoiceNumber}
+                    </Link>
+                  </td>
+                  <td className="px-5 py-3.5 text-gray-500">{inv.client?.fullName ?? "—"}</td>
+                  <td className="px-5 py-3.5 text-gray-500 text-xs">{new Date(inv.dueDate).toLocaleDateString()}</td>
+                  <td className="px-5 py-3.5 font-medium text-gray-900">${Number(inv.totalAmount).toLocaleString()}</td>
+                  <td className="px-5 py-3.5">
+                    <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${STATUS_COLORS[inv.status]}`}>
+                      {STATUS_LABELS[inv.status]}
+                    </span>
+                  </td>
+                  <td className="px-5 py-3.5">
+                    <div className="flex items-center justify-end gap-2">
+                      <Link href={`/invoices/${inv.id}`} className="text-xs text-gray-400 hover:text-gray-700 px-2.5 py-1 rounded-md hover:bg-gray-100 transition-colors">View</Link>
+                      <button onClick={() => openEdit(inv)} className="text-xs text-gray-400 hover:text-gray-700 px-2.5 py-1 rounded-md hover:bg-gray-100 transition-colors">Edit</button>
+                      <button onClick={() => handleDelete(inv.id)} disabled={deletingId === inv.id}
+                        className="text-xs text-gray-400 hover:text-red-500 px-2.5 py-1 rounded-md hover:bg-red-50 transition-colors disabled:opacity-50">
+                        {deletingId === inv.id ? "…" : "Delete"}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between">
+          <p className="text-xs text-gray-400">Page {page} of {totalPages}</p>
+          <div className="flex gap-1">
+            <button
+              onClick={() => load(page - 1, filter)}
+              disabled={page <= 1}
+              className="px-3 py-1.5 text-xs font-medium text-gray-500 hover:text-gray-700 bg-white border border-gray-200 rounded-lg transition-colors disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <button
+              onClick={() => load(page + 1, filter)}
+              disabled={page >= totalPages}
+              className="px-3 py-1.5 text-xs font-medium text-gray-500 hover:text-gray-700 bg-white border border-gray-200 rounded-lg transition-colors disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal */}
+      {showForm && (
+        <Modal title={editing ? `Edit ${editing.invoiceNumber}` : "New Invoice"} onClose={() => setShowForm(false)}>
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="block text-[13px] font-medium text-gray-600">Client <span className="text-red-400">*</span></label>
+                <select required value={form.clientId} onChange={(e) => setForm((p) => ({ ...p, clientId: e.target.value }))}
+                  className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition">
+                  <option value="">Select client…</option>
+                  {clients.map((c) => <option key={c.id} value={c.id}>{c.fullName}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-[13px] font-medium text-gray-600">Project</label>
+                <select value={form.projectId} onChange={(e) => setForm((p) => ({ ...p, projectId: e.target.value }))}
+                  className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition">
+                  <option value="">None</option>
+                  {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="block text-[13px] font-medium text-gray-600">Due date <span className="text-red-400">*</span></label>
+                <input type="date" required value={form.dueDate} onChange={(e) => setForm((p) => ({ ...p, dueDate: e.target.value }))}
+                  className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-[13px] font-medium text-gray-600">Status</label>
+                <select value={form.status} onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
+                  className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition">
+                  {STATUSES.filter((s) => s !== "all").map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
+                </select>
+              </div>
+            </div>
+
+            {/* Items */}
+            <div className="space-y-2">
+              <label className="block text-[13px] font-medium text-gray-600">Line items</label>
+              <div className="border border-gray-200 rounded-lg overflow-hidden">
+                <div className="grid grid-cols-12 gap-0 bg-gray-50 px-3 py-2 border-b border-gray-100 text-xs font-medium text-gray-400 uppercase tracking-wide">
+                  <span className="col-span-6">Description</span>
+                  <span className="col-span-2 text-center">Qty</span>
+                  <span className="col-span-3 text-right">Unit price</span>
+                  <span className="col-span-1" />
+                </div>
+                {items.map((item, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-0 items-center border-b border-gray-50 last:border-0">
+                    <div className="col-span-6 border-r border-gray-100">
+                      <input value={item.description} onChange={(e) => updateItem(idx, "description", e.target.value)}
+                        placeholder="Service description" required
+                        className="w-full px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:bg-[#c8a97e]/5 transition" />
+                    </div>
+                    <div className="col-span-2 border-r border-gray-100">
+                      <input type="number" min={1} value={item.quantity} onChange={(e) => updateItem(idx, "quantity", e.target.value)}
+                        className="w-full px-3 py-2.5 text-sm text-gray-900 text-center outline-none focus:bg-[#c8a97e]/5 transition" />
+                    </div>
+                    <div className="col-span-3 border-r border-gray-100">
+                      <input type="number" min={0} step="0.01" value={item.unitPrice} onChange={(e) => updateItem(idx, "unitPrice", e.target.value)}
+                        className="w-full px-3 py-2.5 text-sm text-gray-900 text-right outline-none focus:bg-[#c8a97e]/5 transition" />
+                    </div>
+                    <div className="col-span-1 flex justify-center">
+                      <button type="button" onClick={() => removeItem(idx)} disabled={items.length === 1}
+                        className="p-1 text-gray-300 hover:text-red-400 transition-colors disabled:opacity-30">
+                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center justify-between">
+                <button type="button" onClick={addItem} className="text-xs text-[#c8a97e] hover:text-[#b8935f] font-medium transition-colors">
+                  + Add line item
+                </button>
+                <span className="text-sm font-semibold text-gray-900">
+                  Total: ${itemsTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[13px] font-medium text-gray-600">Notes</label>
+              <textarea value={form.notes} onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))} rows={2}
+                placeholder="Payment terms, bank details…"
+                className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition resize-none" />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 text-sm text-gray-500 hover:bg-gray-100 rounded-lg transition-colors">Cancel</button>
+              <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-medium bg-[#c8a97e] hover:bg-[#b8935f] text-white rounded-lg transition-colors disabled:opacity-60">
+                {saving ? "Saving…" : editing ? "Save changes" : "Create invoice"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}
