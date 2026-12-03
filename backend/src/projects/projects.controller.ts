@@ -18,6 +18,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { GetUser } from '../common/decorators/get-user.decorator';
 import { User } from '../users/user.entity';
 import { ProjectStatus } from './project.entity';
+import { PaginationDto } from '../common/dto/pagination.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('projects')
@@ -30,8 +31,12 @@ export class ProjectsController {
   }
 
   @Get()
-  findAll(@GetUser() user: User, @Query('status') status?: ProjectStatus) {
-    return this.projectsService.findAll(user.id, status);
+  findAll(
+    @GetUser() user: User,
+    @Query('status') status?: ProjectStatus,
+    @Query() pagination?: PaginationDto,
+  ) {
+    return this.projectsService.findAll(user.id, status, pagination);
   }
 
   @Get(':id')

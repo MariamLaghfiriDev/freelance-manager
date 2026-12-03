@@ -84,6 +84,9 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [filter, setFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -94,14 +97,19 @@ export default function ProjectsPage() {
 
   const f = (key: keyof typeof EMPTY) => (v: string) => setForm((p) => ({ ...p, [key]: v }));
 
-  async function load() {
+  async function load(p = page, status = filter) {
     try {
+      const params: Record<string, string | number> = { page: p, limit: 20 };
+      if (status !== "all") params.status = status;
       const [projRes, clientRes] = await Promise.all([
-        api.get<Project[]>("/projects"),
-        api.get<Client[]>("/clients"),
+        api.get<{ data: Project[]; total: number; page: number; totalPages: number }>("/projects", { params }),
+        api.get<{ data: Client[] }>("/clients", { params: { limit: 100 } }),
       ]);
-      setProjects(projRes.data);
-      setClients(clientRes.data);
+      setProjects(projRes.data.data);
+      setTotal(projRes.data.total);
+      setPage(projRes.data.page);
+      setTotalPages(projRes.data.totalPages);
+      setClients(clientRes.data.data);
     } catch {
       toast.error("Failed to load projects");
     } finally {
@@ -111,7 +119,13 @@ export default function ProjectsPage() {
 
   useEffect(() => { load(); }, []);
 
-  const visible = filter === "all" ? projects : projects.filter((p) => p.status === filter);
+  function changeFilter(status: string) {
+    setFilter(status);
+    setPage(1);
+    load(1, status);
+  }
+
+  const visible = projects;
 
   function openAdd() {
     setEditing(null);
@@ -152,7 +166,7 @@ export default function ProjectsPage() {
         toast.success("Project created");
       }
       setShowForm(false);
-      load();
+      load(page, filter);
     } catch {
       toast.error("Failed to save project");
     } finally {
@@ -165,7 +179,7 @@ export default function ProjectsPage() {
     try {
       await api.delete(`/projects/${id}`);
       toast.success("Project deleted");
-      setProjects((prev) => prev.filter((p) => p.id !== id));
+      load(page, filter);
     } catch {
       toast.error("Failed to delete project");
     } finally {
@@ -179,7 +193,7 @@ export default function ProjectsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold text-gray-900">Projects</h1>
-          <p className="text-sm text-gray-400 mt-0.5">{visible.length} {filter === "all" ? "total" : STATUS_LABELS[filter].toLowerCase()}</p>
+          <p className="text-sm text-gray-400 mt-0.5">{total} {filter === "all" ? "total" : STATUS_LABELS[filter].toLowerCase()}</p>
         </div>
         <button
           onClick={openAdd}
@@ -197,7 +211,7 @@ export default function ProjectsPage() {
         {STATUSES.map((s) => (
           <button
             key={s}
-            onClick={() => setFilter(s)}
+            onClick={() => changeFilter(s)}
             className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
               filter === s ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-700"
             }`}
@@ -253,6 +267,7 @@ export default function ProjectsPage() {
                   </td>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center justify-end gap-2">
+                      <Link href={`/projects/${p.id}`} className="text-xs text-gray-400 hover:text-gray-700 px-2.5 py-1 rounded-md hover:bg-gray-100 transition-colors">View</Link>
                       <button onClick={() => openEdit(p)} className="text-xs text-gray-400 hover:text-gray-700 px-2.5 py-1 rounded-md hover:bg-gray-100 transition-colors">Edit</button>
                       <button
                         onClick={() => handleDelete(p.id)}
@@ -269,6 +284,29 @@ export default function ProjectsPage() {
           </table>
         )}
       </div>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between">
+          <p className="text-xs text-gray-400">Page {page} of {totalPages}</p>
+          <div className="flex gap-1">
+            <button
+              onClick={() => load(page - 1, filter)}
+              disabled={page <= 1}
+              className="px-3 py-1.5 text-xs font-medium text-gray-500 hover:text-gray-700 bg-white border border-gray-200 rounded-lg transition-colors disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <button
+              onClick={() => load(page + 1, filter)}
+              disabled={page >= totalPages}
+              className="px-3 py-1.5 text-xs font-medium text-gray-500 hover:text-gray-700 bg-white border border-gray-200 rounded-lg transition-colors disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Modal */}
       {showForm && (

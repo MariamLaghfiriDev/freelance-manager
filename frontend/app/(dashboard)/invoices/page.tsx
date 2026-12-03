@@ -54,6 +54,9 @@ export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [filter, setFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -66,23 +69,34 @@ export default function InvoicesPage() {
   });
   const [items, setItems] = useState<InvoiceItem[]>([{ ...EMPTY_ITEM }]);
 
-  async function load() {
+  async function load(p = page, status = filter) {
     try {
+      const params: Record<string, string | number> = { page: p, limit: 20 };
+      if (status !== "all") params.status = status;
       const [invRes, clientRes, projRes] = await Promise.all([
-        api.get<Invoice[]>("/invoices"),
-        api.get<Client[]>("/clients"),
-        api.get<Project[]>("/projects"),
+        api.get<{ data: Invoice[]; total: number; page: number; totalPages: number }>("/invoices", { params }),
+        api.get<{ data: Client[] }>("/clients", { params: { limit: 100 } }),
+        api.get<{ data: Project[] }>("/projects", { params: { limit: 100 } }),
       ]);
-      setInvoices(invRes.data);
-      setClients(clientRes.data);
-      setProjects(projRes.data);
+      setInvoices(invRes.data.data);
+      setTotal(invRes.data.total);
+      setPage(invRes.data.page);
+      setTotalPages(invRes.data.totalPages);
+      setClients(clientRes.data.data);
+      setProjects(projRes.data.data);
     } catch { toast.error("Failed to load invoices"); }
     finally { setLoading(false); }
   }
 
   useEffect(() => { load(); }, []);
 
-  const visible = filter === "all" ? invoices : invoices.filter((i) => i.status === filter);
+  function changeFilter(status: string) {
+    setFilter(status);
+    setPage(1);
+    load(1, status);
+  }
+
+  const visible = invoices;
 
   function openAdd() {
     setEditing(null);
@@ -100,7 +114,7 @@ export default function InvoicesPage() {
       status: inv.status,
       notes: inv.notes ?? "",
     });
-    setItems(inv.items.length > 0 ? inv.items.map((i) => ({ ...i })) : [{ ...EMPTY_ITEM }]);
+    setItems(inv.items.length > 0 ? inv.items.map((i) => ({ description: i.description, quantity: Number(i.quantity), unitPrice: Number(i.unitPrice) })) : [{ ...EMPTY_ITEM }]);
     setShowForm(true);
   }
 
@@ -134,7 +148,7 @@ export default function InvoicesPage() {
         toast.success("Invoice created");
       }
       setShowForm(false);
-      load();
+      load(page, filter);
     } catch { toast.error("Failed to save invoice"); }
     finally { setSaving(false); }
   }
@@ -144,7 +158,7 @@ export default function InvoicesPage() {
     try {
       await api.delete(`/invoices/${id}`);
       toast.success("Invoice deleted");
-      setInvoices((prev) => prev.filter((i) => i.id !== id));
+      load(page, filter);
     } catch { toast.error("Failed to delete invoice"); }
     finally { setDeletingId(null); }
   }
@@ -155,7 +169,7 @@ export default function InvoicesPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold text-gray-900">Invoices</h1>
-          <p className="text-sm text-gray-400 mt-0.5">{visible.length} {filter === "all" ? "total" : STATUS_LABELS[filter].toLowerCase()}</p>
+          <p className="text-sm text-gray-400 mt-0.5">{total} {filter === "all" ? "total" : STATUS_LABELS[filter].toLowerCase()}</p>
         </div>
         <button onClick={openAdd} className="flex items-center gap-2 bg-[#c8a97e] hover:bg-[#b8935f] text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
           <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
@@ -168,7 +182,7 @@ export default function InvoicesPage() {
       {/* Filter tabs */}
       <div className="flex gap-1 bg-gray-100 p-1 rounded-lg w-fit">
         {STATUSES.map((s) => (
-          <button key={s} onClick={() => setFilter(s)}
+          <button key={s} onClick={() => changeFilter(s)}
             className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${filter === s ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-700"}`}>
             {STATUS_LABELS[s]}
           </button>
@@ -230,6 +244,29 @@ export default function InvoicesPage() {
           </table>
         )}
       </div>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between">
+          <p className="text-xs text-gray-400">Page {page} of {totalPages}</p>
+          <div className="flex gap-1">
+            <button
+              onClick={() => load(page - 1, filter)}
+              disabled={page <= 1}
+              className="px-3 py-1.5 text-xs font-medium text-gray-500 hover:text-gray-700 bg-white border border-gray-200 rounded-lg transition-colors disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <button
+              onClick={() => load(page + 1, filter)}
+              disabled={page >= totalPages}
+              className="px-3 py-1.5 text-xs font-medium text-gray-500 hover:text-gray-700 bg-white border border-gray-200 rounded-lg transition-colors disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Modal */}
       {showForm && (

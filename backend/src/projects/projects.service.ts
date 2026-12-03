@@ -4,6 +4,10 @@ import { Repository } from 'typeorm';
 import { Project, ProjectStatus } from './project.entity';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
+import {
+  PaginationDto,
+  PaginatedResult,
+} from '../common/dto/pagination.dto';
 
 @Injectable()
 export class ProjectsService {
@@ -17,14 +21,22 @@ export class ProjectsService {
     return this.projectsRepository.save(project);
   }
 
-  findAll(userId: string, status?: ProjectStatus): Promise<Project[]> {
+  async findAll(
+    userId: string,
+    status: ProjectStatus | undefined,
+    pagination: PaginationDto,
+  ): Promise<PaginatedResult<Project>> {
+    const { page = 1, limit = 20 } = pagination;
     const where: Record<string, unknown> = { userId };
     if (status) where.status = status;
-    return this.projectsRepository.find({
+    const [data, total] = await this.projectsRepository.findAndCount({
       where,
       relations: ['client'],
       order: { createdAt: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
     });
+    return { data, total, page, limit, totalPages: Math.ceil(total / limit) };
   }
 
   async findOne(userId: string, id: string): Promise<Project> {

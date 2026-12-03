@@ -7,6 +7,7 @@ import {
   ManyToOne,
   OneToMany,
   JoinColumn,
+  Unique,
 } from 'typeorm';
 import { User } from '../users/user.entity';
 import { Client } from '../clients/client.entity';
@@ -21,11 +22,12 @@ export enum InvoiceStatus {
 }
 
 @Entity('invoices')
+@Unique(['invoiceNumber', 'userId'])
 export class Invoice {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ unique: true })
+  @Column()
   invoiceNumber: string;
 
   @Column({
@@ -65,7 +67,7 @@ export class Invoice {
   @Column({ nullable: true })
   projectId: string;
 
-  @OneToMany(() => InvoiceItem, (item) => item.invoice, { cascade: true })
+  @OneToMany(() => InvoiceItem, (item) => item.invoice)
   items: InvoiceItem[];
 
   @CreateDateColumn()

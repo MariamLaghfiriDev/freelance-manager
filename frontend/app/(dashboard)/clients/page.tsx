@@ -83,6 +83,9 @@ function Field({
 
 export default function ClientsPage() {
   const [clients, setClients] = useState<Client[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Client | null>(null);
@@ -94,10 +97,13 @@ export default function ClientsPage() {
     return (v: string) => setForm((p) => ({ ...p, [key]: v }));
   }
 
-  async function load() {
+  async function load(p = page) {
     try {
-      const res = await api.get<Client[]>("/clients");
-      setClients(res.data);
+      const res = await api.get<{ data: Client[]; total: number; page: number; totalPages: number }>("/clients", { params: { page: p, limit: 20 } });
+      setClients(res.data.data);
+      setTotal(res.data.total);
+      setPage(res.data.page);
+      setTotalPages(res.data.totalPages);
     } catch {
       toast.error("Failed to load clients");
     } finally {
@@ -138,7 +144,7 @@ export default function ClientsPage() {
         toast.success("Client added");
       }
       setShowForm(false);
-      load();
+      load(page);
     } catch {
       toast.error("Failed to save client");
     } finally {
@@ -151,7 +157,7 @@ export default function ClientsPage() {
     try {
       await api.delete(`/clients/${id}`);
       toast.success("Client deleted");
-      setClients((prev) => prev.filter((c) => c.id !== id));
+      load(page);
     } catch {
       toast.error("Failed to delete client");
     } finally {
@@ -165,7 +171,7 @@ export default function ClientsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold text-gray-900">Clients</h1>
-          <p className="text-sm text-gray-400 mt-0.5">{clients.length} total</p>
+          <p className="text-sm text-gray-400 mt-0.5">{total} total</p>
         </div>
         <button
           onClick={openAdd}
@@ -232,6 +238,29 @@ export default function ClientsPage() {
           </table>
         )}
       </div>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between">
+          <p className="text-xs text-gray-400">Page {page} of {totalPages}</p>
+          <div className="flex gap-1">
+            <button
+              onClick={() => load(page - 1)}
+              disabled={page <= 1}
+              className="px-3 py-1.5 text-xs font-medium text-gray-500 hover:text-gray-700 bg-white border border-gray-200 rounded-lg transition-colors disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <button
+              onClick={() => load(page + 1)}
+              disabled={page >= totalPages}
+              className="px-3 py-1.5 text-xs font-medium text-gray-500 hover:text-gray-700 bg-white border border-gray-200 rounded-lg transition-colors disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Modal */}
       {showForm && (
