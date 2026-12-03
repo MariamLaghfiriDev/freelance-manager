@@ -9,6 +9,8 @@ import { TasksModule } from './tasks/tasks.module';
 import { ExpensesModule } from './expenses/expenses.module';
 import { InvoicesModule } from './invoices/invoices.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { AppController } from './app.controller';
+import { AppService } from './app.service';
 
 @Module({
   imports: [
@@ -25,7 +27,10 @@ import { DashboardModule } from './dashboard/dashboard.module';
         password: configService.get('DB_PASSWORD'),
         database: configService.get('DB_NAME'),
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
-        synchronize: true,
+        // Only auto-sync schema when explicitly enabled (never in production).
+        synchronize:
+          configService.get('DB_SYNC') === 'true' &&
+          configService.get('NODE_ENV') !== 'production',
       }),
       inject: [ConfigService],
     }),
@@ -38,5 +43,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
     InvoicesModule,
     DashboardModule,
   ],
+  controllers: [AppController],
+  providers: [AppService],
 })
 export class AppModule {}

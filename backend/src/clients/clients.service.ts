@@ -32,7 +32,11 @@ export class ClientsService {
     return client;
   }
 
-  async update(userId: string, id: string, dto: UpdateClientDto): Promise<Client> {
+  async update(
+    userId: string,
+    id: string,
+    dto: UpdateClientDto,
+  ): Promise<Client> {
     const client = await this.findOne(userId, id);
     Object.assign(client, dto);
     return this.clientsRepository.save(client);

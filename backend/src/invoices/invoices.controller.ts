@@ -10,6 +10,8 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  ParseUUIDPipe,
+  ParseEnumPipe,
 } from '@nestjs/common';
 import { InvoicesService } from './invoices.service';
 import { CreateInvoiceDto } from './dto/create-invoice.dto';
@@ -32,20 +34,21 @@ export class InvoicesController {
   @Get()
   findAll(
     @GetUser() user: User,
-    @Query('status') status?: InvoiceStatus,
+    @Query('status', new ParseEnumPipe(InvoiceStatus, { optional: true }))
+    status?: InvoiceStatus,
   ) {
     return this.invoicesService.findAll(user.id, status);
   }
 
   @Get(':id')
-  findOne(@GetUser() user: User, @Param('id') id: string) {
+  findOne(@GetUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
     return this.invoicesService.findOne(user.id, id);
   }
 
   @Patch(':id')
   update(
     @GetUser() user: User,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateInvoiceDto,
   ) {
     return this.invoicesService.update(user.id, id, dto);
@@ -53,7 +56,7 @@ export class InvoicesController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@GetUser() user: User, @Param('id') id: string) {
+  remove(@GetUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
     return this.invoicesService.remove(user.id, id);
   }
 }

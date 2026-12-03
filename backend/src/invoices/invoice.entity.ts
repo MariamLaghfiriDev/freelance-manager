@@ -6,10 +6,14 @@ import {
   UpdateDateColumn,
   ManyToOne,
   JoinColumn,
+  OneToMany,
+  Index,
 } from 'typeorm';
+import { decimalTransformer } from '../common/transformers/decimal.transformer';
 import { User } from '../users/user.entity';
 import { Client } from '../clients/client.entity';
 import { Project } from '../projects/project.entity';
+import { InvoiceItem } from './invoice-item.entity';
 
 export enum InvoiceStatus {
   DRAFT = 'draft',
@@ -19,11 +23,13 @@ export enum InvoiceStatus {
 }
 
 @Entity('invoices')
+// Invoice numbers are unique per user, not globally (each freelancer has their own INV-2026-001).
+@Index(['userId', 'invoiceNumber'], { unique: true })
 export class Invoice {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ unique: true })
+  @Column()
   invoiceNumber: string;
 
   @Column({
@@ -36,7 +42,13 @@ export class Invoice {
   @Column({ type: 'date' })
   dueDate: Date;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0 })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    default: 0,
+    transformer: decimalTransformer,
+  })
   totalAmount: number;
 
   @Column({ type: 'text', nullable: true })
@@ -62,6 +74,9 @@ export class Invoice {
 
   @Column({ nullable: true })
   projectId: string;
+
+  @OneToMany(() => InvoiceItem, (item) => item.invoice)
+  items: InvoiceItem[];
 
   @CreateDateColumn()
   createdAt: Date;

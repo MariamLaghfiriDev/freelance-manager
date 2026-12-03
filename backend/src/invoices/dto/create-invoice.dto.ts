@@ -5,6 +5,7 @@ import {
   IsDateString,
   IsUUID,
   IsArray,
+  ArrayMinSize,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -31,6 +32,7 @@ export class CreateInvoiceDto {
   projectId: string;
 
   @IsArray()
+  @ArrayMinSize(1)
   @ValidateNested({ each: true })
   @Type(() => CreateInvoiceItemDto)
   items: CreateInvoiceItemDto[];

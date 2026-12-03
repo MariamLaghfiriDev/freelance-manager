@@ -10,6 +10,8 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  ParseUUIDPipe,
+  ParseEnumPipe,
 } from '@nestjs/common';
 import { ProjectsService } from './projects.service';
 import { CreateProjectDto } from './dto/create-project.dto';
@@ -30,19 +32,23 @@ export class ProjectsController {
   }
 
   @Get()
-  findAll(@GetUser() user: User, @Query('status') status?: ProjectStatus) {
+  findAll(
+    @GetUser() user: User,
+    @Query('status', new ParseEnumPipe(ProjectStatus, { optional: true }))
+    status?: ProjectStatus,
+  ) {
     return this.projectsService.findAll(user.id, status);
   }
 
   @Get(':id')
-  findOne(@GetUser() user: User, @Param('id') id: string) {
+  findOne(@GetUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
     return this.projectsService.findOne(user.id, id);
   }
 
   @Patch(':id')
   update(
     @GetUser() user: User,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateProjectDto,
   ) {
     return this.projectsService.update(user.id, id, dto);
@@ -50,7 +56,7 @@ export class ProjectsController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@GetUser() user: User, @Param('id') id: string) {
+  remove(@GetUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
     return this.projectsService.remove(user.id, id);
   }
 }
