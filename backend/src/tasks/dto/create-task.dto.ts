@@ -1,14 +1,15 @@
 import {
   IsString,
+  IsNotEmpty,
   IsOptional,
   IsEnum,
   IsDateString,
-  IsUUID,
 } from 'class-validator';
 import { TaskStatus } from '../task.entity';
 
 export class CreateTaskDto {
   @IsString()
+  @IsNotEmpty()
   title: string;
 
   @IsString()
@@ -23,6 +24,5 @@ export class CreateTaskDto {
   @IsOptional()
   dueDate: string;
 
-  @IsUUID()
-  projectId: string;
+  // projectId comes from the URL (/projects/:projectId/...), not the body.
 }

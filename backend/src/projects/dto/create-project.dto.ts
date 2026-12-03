@@ -1,5 +1,6 @@
 import {
   IsString,
+  IsNotEmpty,
   IsOptional,
   IsEnum,
   IsDateString,
@@ -11,6 +12,7 @@ import { ProjectStatus } from '../project.entity';
 
 export class CreateProjectDto {
   @IsString()
+  @IsNotEmpty()
   title: string;
 
   @IsString()

@@ -4,24 +4,29 @@ import { Repository } from 'typeorm';
 import { Project, ProjectStatus } from './project.entity';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
+import { ClientsService } from '../clients/clients.service';
+import { assertDateRange } from '../common/utils/dates';
 
 @Injectable()
 export class ProjectsService {
   constructor(
     @InjectRepository(Project)
     private projectsRepository: Repository<Project>,
+    private clientsService: ClientsService,
   ) {}
 
-  create(userId: string, dto: CreateProjectDto): Promise<Project> {
+  async create(userId: string, dto: CreateProjectDto): Promise<Project> {
+    // The client must belong to the current user (throws 404 otherwise).
+    await this.clientsService.findOne(userId, dto.clientId);
+    assertDateRange(dto.startDate, dto.endDate);
     const project = this.projectsRepository.create({ ...dto, userId });
-    return this.projectsRepository.save(project);
+    const saved = await this.projectsRepository.save(project);
+    return this.findOne(userId, saved.id);
   }
 
   findAll(userId: string, status?: ProjectStatus): Promise<Project[]> {
-    const where: Record<string, unknown> = { userId };
-    if (status) where.status = status;
     return this.projectsRepository.find({
-      where,
+      where: { userId, ...(status ? { status } : {}) },
       relations: ['client'],
       order: { createdAt: 'DESC' },
     });
@@ -42,8 +47,18 @@ export class ProjectsService {
     dto: UpdateProjectDto,
   ): Promise<Project> {
     const project = await this.findOne(userId, id);
+    if (dto.clientId && dto.clientId !== project.clientId) {
+      await this.clientsService.findOne(userId, dto.clientId);
+      // Drop the loaded relation so TypeORM saves the new clientId.
+      delete (project as Partial<Project>).client;
+    }
+    assertDateRange(
+      dto.startDate ?? project.startDate,
+      dto.endDate ?? project.endDate,
+    );
     Object.assign(project, dto);
-    return this.projectsRepository.save(project);
+    await this.projectsRepository.save(project);
+    return this.findOne(userId, id);
   }
 
   async remove(userId: string, id: string): Promise<void> {

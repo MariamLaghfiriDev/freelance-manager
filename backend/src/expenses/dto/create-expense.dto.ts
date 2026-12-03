@@ -1,14 +1,15 @@
 import {
   IsString,
+  IsNotEmpty,
   IsOptional,
   IsNumber,
   IsPositive,
   IsDateString,
-  IsUUID,
 } from 'class-validator';
 
 export class CreateExpenseDto {
   @IsString()
+  @IsNotEmpty()
   description: string;
 
   @IsNumber()
@@ -22,6 +23,5 @@ export class CreateExpenseDto {
   @IsOptional()
   category: string;
 
-  @IsUUID()
-  projectId: string;
+  // projectId comes from the URL (/projects/:projectId/...), not the body.
 }

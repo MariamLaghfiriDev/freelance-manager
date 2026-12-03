@@ -9,6 +9,7 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { ExpensesService } from './expenses.service';
 import { CreateExpenseDto } from './dto/create-expense.dto';
@@ -25,34 +26,46 @@ export class ExpensesController {
   @Post()
   create(
     @GetUser() user: User,
-    @Param('projectId') projectId: string,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
     @Body() dto: CreateExpenseDto,
   ) {
-    return this.expensesService.create(user.id, { ...dto, projectId });
+    return this.expensesService.create(user.id, projectId, dto);
   }
 
   @Get()
-  findAll(@GetUser() user: User, @Param('projectId') projectId: string) {
+  findAll(
+    @GetUser() user: User,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+  ) {
     return this.expensesService.findAll(user.id, projectId);
   }
 
   @Get(':id')
-  findOne(@GetUser() user: User, @Param('id') id: string) {
-    return this.expensesService.findOne(user.id, id);
+  findOne(
+    @GetUser() user: User,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.expensesService.findOne(user.id, projectId, id);
   }
 
   @Patch(':id')
   update(
     @GetUser() user: User,
-    @Param('id') id: string,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateExpenseDto,
   ) {
-    return this.expensesService.update(user.id, id, dto);
+    return this.expensesService.update(user.id, projectId, id, dto);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@GetUser() user: User, @Param('id') id: string) {
-    return this.expensesService.remove(user.id, id);
+  remove(
+    @GetUser() user: User,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.expensesService.remove(user.id, projectId, id);
   }
 }
