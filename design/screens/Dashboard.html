@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dashboard</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#E9EDF4}
+a{color:#1B2550}a:hover{color:#0E1636}
+.num{font-variant-numeric:tabular-nums}
+@media (max-width:820px){.stats{grid-template-columns:1fr 1fr!important}.two{grid-template-columns:1fr!important}.hide-sm{display:none!important}}
+</style>
+</helmet>
+<div style="font-family:'Instrument Sans',system-ui,sans-serif;color:#1B2550;background:#E9EDF4;min-height:100vh">
+
+<header style="background:#FBFCFE;border-bottom:1px solid #C9D3E6">
+  <div style="max-width:1200px;margin:0 auto;padding:0 32px;display:flex;align-items:center;gap:32px;flex-wrap:wrap">
+    <a href="Main.dc.html" style="display:flex;align-items:center;gap:10px;padding:16px 0;text-decoration:none;font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:18px">
+      <svg width="24" height="24" viewBox="0 0 26 26" aria-hidden="true"><path d="M5 2h11l6 6v16H5z" fill="#FBFCFE" stroke="#1B2550" stroke-width="2" stroke-linejoin="round"/><path d="M16 2v6h6" fill="none" stroke="#1B2550" stroke-width="2" stroke-linejoin="round"/><path d="M9 14h9M9 18h6" stroke="#0F6A49" stroke-width="2" stroke-linecap="round"/></svg>
+      Freelance Manager
+    </a>
+    <nav aria-label="App" style="display:flex;gap:4px;font-size:15px;flex:1">
+      <a href="Dashboard.dc.html" aria-current="page" style="padding:20px 12px 18px;text-decoration:none;font-weight:600;border-bottom:2px solid #1B2550">Dashboard</a>
+      <a href="Clients.dc.html" style="padding:20px 12px 18px;text-decoration:none;color:#4A5478">Clients</a>
+      <a href="Projects.dc.html" style="padding:20px 12px 18px;text-decoration:none;color:#4A5478">Projects</a>
+      <a href="Invoice.dc.html" style="padding:20px 12px 18px;text-decoration:none;color:#4A5478">Invoices</a>
+    </nav>
+    <div class="hide-sm" style="display:flex;align-items:center;gap:10px;font-size:14px">
+      <span style="width:34px;height:34px;border-radius:50%;background:#1B2550;color:#FBFCFE;display:grid;place-items:center;font-weight:700;font-size:13px" aria-hidden="true">ML</span>
+      <span>Mariam Laghfiri</span>
+    </div>
+  </div>
+</header>
+
+<main style="max-width:1200px;margin:0 auto;padding:40px 32px 72px">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap">
+    <div>
+      <h1 style="margin:0;font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:36px;letter-spacing:-0.02em">Good morning, Mariam</h1>
+      <p style="margin:6px 0 0;color:#4A5478;font-size:16px">Thursday 3 December 2026</p>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <a href="Clients.dc.html" style="padding:12px 18px;border-radius:9px;border:1px solid #C9D3E6;background:#FBFCFE;text-decoration:none;font-weight:600;font-size:15px">Add client</a>
+      <a href="InvoiceEditor.dc.html" style="padding:12px 18px;border-radius:9px;background:#1B2550;color:#FBFCFE;text-decoration:none;font-weight:600;font-size:15px">Create invoice</a>
+    </div>
+  </div>
+
+  <section aria-labelledby="att" style="margin-top:28px;background:#FBFCFE;border:1px solid #C9D3E6;border-radius:14px;padding:22px 26px">
+    <h2 id="att" style="margin:0;font-family:'Bricolage Grotesque',sans-serif;font-weight:600;font-size:19px">Needs attention</h2>
+    <div style="margin-top:12px">
+      <sc-for list="{{attention}}" as="a" hint-placeholder-count="2">
+        <a href="{{a.href}}" style="display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0;border-top:1px solid #E9EDF4;text-decoration:none">
+          <span style="display:flex;align-items:center;gap:12px">
+            <span style="width:8px;height:8px;border-radius:50%;background:{{a.dot}}" aria-hidden="true"></span>
+            <span><span style="font-weight:600">{{a.title}}</span><span style="color:#4A5478"> — {{a.detail}}</span></span>
+          </span>
+          <span style="font-weight:600;font-size:14px;white-space:nowrap">{{a.action}}</span>
+        </a>
+      </sc-for>
+    </div>
+  </section>
+
+  <dl class="stats" style="margin:24px 0 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:#C9D3E6;border:1px solid #C9D3E6;border-radius:14px;overflow:hidden">
+    <sc-for list="{{stats}}" as="s" hint-placeholder-count="4">
+      <div style="background:#FBFCFE;padding:22px 24px">
+        <dt style="font-size:14px;color:#4A5478">{{s.k}}</dt>
+        <dd class="num" style="margin:6px 0 0;font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:34px;color:{{s.color}}">{{s.v}}</dd>
+        <dd style="margin:4px 0 0;font-size:14px;color:#4A5478">{{s.note}}</dd>
+      </div>
+    </sc-for>
+  </dl>
+
+  <div class="two" style="margin-top:40px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px">
+    <section aria-labelledby="ri">
+      <div style="display:flex;justify-content:space-between;align-items:baseline">
+        <h2 id="ri" style="margin:0;font-family:'Bricolage Grotesque',sans-serif;font-weight:600;font-size:21px">Recent invoices</h2>
+        <a href="Invoice.dc.html" style="font-size:14px;font-weight:600">All invoices</a>
+      </div>
+      <div style="margin-top:12px;border-top:2px solid #1B2550">
+        <sc-for list="{{invoices}}" as="i" hint-placeholder-count="5">
+          <a href="Invoice.dc.html" style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid #C9D3E6;text-decoration:none">
+            <span><span class="num" style="display:block;font-weight:600">{{i.no}}</span><span style="font-size:14px;color:#4A5478">{{i.client}}</span></span>
+            <span style="display:flex;align-items:center;gap:12px"><span class="num">{{i.total}}</span><span style="padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:{{i.bg}};color:{{i.fg}}">{{i.status}}</span></span>
+          </a>
+        </sc-for>
+      </div>
+    </section>
+    <section aria-labelledby="rp">
+      <div style="display:flex;justify-content:space-between;align-items:baseline">
+        <h2 id="rp" style="margin:0;font-family:'Bricolage Grotesque',sans-serif;font-weight:600;font-size:21px">Active projects</h2>
+        <a href="Projects.dc.html" style="font-size:14px;font-weight:600">All projects</a>
+      </div>
+      <div style="margin-top:12px;border-top:2px solid #1B2550">
+        <sc-for list="{{projects}}" as="p" hint-placeholder-count="4">
+          <a href="Project.dc.html" style="display:block;padding:14px 0;border-bottom:1px solid #C9D3E6;text-decoration:none">
+            <span style="display:flex;justify-content:space-between;gap:12px"><span style="font-weight:600">{{p.title}}</span><span class="num" style="font-size:14px;color:#4A5478">{{p.tasks}}</span></span>
+            <span style="display:block;font-size:14px;color:#4A5478">{{p.client}}</span>
+            <span style="display:block;margin-top:8px;height:6px;border-radius:3px;background:#E9EDF4" aria-hidden="true"><span style="display:block;height:6px;border-radius:3px;background:#1B2550;width:{{p.pct}}"></span></span>
+          </a>
+        </sc-for>
+      </div>
+    </section>
+  </div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = {
+      Draft: ['#E9EDF4', '#4A5478'], Sent: ['#F3DC6B', '#1B2550'],
+      Paid: ['#DCEFE6', '#0F6A49'], Overdue: ['#F8E6D8', '#9A4512']
+    };
+    const inv = (no, client, total, status) => ({ no, client, total, status, bg: st[status][0], fg: st[status][1] });
+    return {
+      attention: [
+        { title: 'INV-2026-011 is 5 days overdue', detail: 'Atlas Café, 180.00 MAD', action: 'Open invoice', href: 'Invoice.dc.html', dot: '#9A4512' },
+        { title: 'Brand portfolio site ends Friday', detail: '2 tasks still open', action: 'Open project', href: 'Project.dc.html', dot: '#C9A227' }
+      ],
+      stats: [
+        { k: 'Earned this year', v: '48,250.00', note: '31 paid invoices', color: '#1B2550' },
+        { k: 'Still owed', v: '6,900.00', note: '1 overdue', color: '#9A4512' },
+        { k: 'Active projects', v: '5', note: '12 open tasks', color: '#1B2550' },
+        { k: 'Clients', v: '14', note: '2 new this month', color: '#1B2550' }
+      ],
+      invoices: [
+        inv('INV-2026-014', 'Atlas Café', '755.00', 'Paid'),
+        inv('INV-2026-013', 'Nour Studio', '4,200.00', 'Sent'),
+        inv('INV-2026-012', 'Riad Amane', '900.00', 'Draft'),
+        inv('INV-2026-011', 'Atlas Café', '180.00', 'Overdue'),
+        inv('INV-2026-010', 'Dar Lkhir', '2,520.00', 'Paid')
+      ],
+      projects: [
+        { title: 'Brand portfolio site', client: 'Nour Studio', tasks: '6 of 8 tasks', pct: '75%' },
+        { title: 'Booking page', client: 'Riad Amane', tasks: '1 of 5 tasks', pct: '20%' },
+        { title: 'Menu redesign', client: 'Atlas Café', tasks: '3 of 4 tasks', pct: '75%' },
+        { title: 'Donation form', client: 'Dar Lkhir', tasks: '0 of 3 tasks', pct: '0%' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Projects</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#E9EDF4}
+a{color:#1B2550}a:hover{color:#0E1636}
+.num{font-variant-numeric:tabular-nums}
+@media (max-width:820px){.hide-sm{display:none!important}.row{grid-template-columns:1fr auto!important}}
+</style>
+</helmet>
+<div style="font-family:'Instrument Sans',system-ui,sans-serif;color:#1B2550;background:#E9EDF4;min-height:100vh">
+
+<header style="background:#FBFCFE;border-bottom:1px solid #C9D3E6">
+  <div style="max-width:1200px;margin:0 auto;padding:0 32px;display:flex;align-items:center;gap:32px;flex-wrap:wrap">
+    <a href="Main.dc.html" style="display:flex;align-items:center;gap:10px;padding:16px 0;text-decoration:none;font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:18px">
+      <svg width="24" height="24" viewBox="0 0 26 26" aria-hidden="true"><path d="M5 2h11l6 6v16H5z" fill="#FBFCFE" stroke="#1B2550" stroke-width="2" stroke-linejoin="round"/><path d="M16 2v6h6" fill="none" stroke="#1B2550" stroke-width="2" stroke-linejoin="round"/><path d="M9 14h9M9 18h6" stroke="#0F6A49" stroke-width="2" stroke-linecap="round"/></svg>
+      Freelance Manager
+    </a>
+    <nav aria-label="App" style="display:flex;gap:4px;font-size:15px;flex:1">
+      <a href="Dashboard.dc.html" style="padding:20px 12px 18px;text-decoration:none;color:#4A5478">Dashboard</a>
+      <a href="Clients.dc.html" style="padding:20px 12px 18px;text-decoration:none;color:#4A5478">Clients</a>
+      <a href="Projects.dc.html" aria-current="page" style="padding:20px 12px 18px;text-decoration:none;font-weight:600;border-bottom:2px solid #1B2550">Projects</a>
+      <a href="Invoice.dc.html" style="padding:20px 12px 18px;text-decoration:none;color:#4A5478">Invoices</a>
+    </nav>
+    <div class="hide-sm" style="display:flex;align-items:center;gap:10px;font-size:14px">
+      <span style="width:34px;height:34px;border-radius:50%;background:#1B2550;color:#FBFCFE;display:grid;place-items:center;font-weight:700;font-size:13px" aria-hidden="true">ML</span>
+      <span>Mariam Laghfiri</span>
+    </div>
+  </div>
+</header>
+
+<main style="max-width:1200px;margin:0 auto;padding:40px 32px 72px">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
+    <h1 style="margin:0;font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:36px;letter-spacing:-0.02em">Projects</h1>
+    <a href="Project.dc.html" style="padding:12px 18px;border-radius:9px;background:#1B2550;color:#FBFCFE;text-decoration:none;font-weight:600;font-size:15px">New project</a>
+  </div>
+
+  <div role="tablist" aria-label="Filter by status" style="margin-top:22px;display:flex;gap:6px;flex-wrap:wrap">
+    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="5">
+      <button role="tab" aria-selected="{{t.selected}}" onClick="{{t.pick}}" style="height:40px;padding:0 16px;border-radius:999px;border:1px solid {{t.border}};background:{{t.bg}};color:{{t.fg}};font:inherit;font-size:14px;font-weight:600;cursor:pointer">{{t.label}} <span class="num" style="opacity:.7;margin-left:4px">{{t.count}}</span></button>
+    </sc-for>
+  </div>
+
+  <div style="margin-top:22px;border-top:2px solid #1B2550">
+    <div class="row hide-sm" style="display:grid;grid-template-columns:2.2fr 120px 170px 1.2fr 120px;gap:20px;padding:10px 0;border-bottom:1px solid #C9D3E6;font-size:13px;color:#4A5478">
+      <span>Project</span><span>Status</span><span>Dates</span><span>Tasks</span><span style="text-align:right">Budget</span>
+    </div>
+    <sc-for list="{{rows}}" as="p" hint-placeholder-count="6">
+      <a href="Project.dc.html" class="row" style="display:grid;grid-template-columns:2.2fr 120px 170px 1.2fr 120px;gap:20px;align-items:center;padding:17px 0;border-bottom:1px solid #C9D3E6;text-decoration:none">
+        <span><span style="display:block;font-weight:600;font-size:16px">{{p.title}}</span><span style="display:block;font-size:14px;color:#4A5478">{{p.client}}</span></span>
+        <span><span style="padding:4px 11px;border-radius:999px;font-size:12px;font-weight:600;background:{{p.bg}};color:{{p.fg}};white-space:nowrap">{{p.status}}</span></span>
+        <span class="num hide-sm" style="font-size:14px;color:{{p.dateColor}}">{{p.dates}}</span>
+        <span class="hide-sm" style="display:flex;align-items:center;gap:10px">
+          <span style="flex:1;height:6px;border-radius:3px;background:#E9EDF4" aria-hidden="true"><span style="display:block;height:6px;border-radius:3px;background:{{p.bar}};width:{{p.pct}}"></span></span>
+          <span class="num" style="font-size:13px;color:#4A5478;white-space:nowrap">{{p.tasks}}</span>
+        </span>
+        <span class="num hide-sm" style="text-align:right">{{p.budget}}</span>
+      </a>
+    </sc-for>
+  </div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":880}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tab: 'All' }; }
+  renderVals() {
+    const S = {
+      Pending: ['#E9EDF4', '#4A5478'], 'In progress': ['#F3DC6B', '#1B2550'],
+      Completed: ['#DCEFE6', '#0F6A49'], Cancelled: ['#E9EDF4', '#4A5478']
+    };
+    const p = (title, client, status, dates, done, total, budget, late) => ({
+      title, client, status, dates, budget, bg: S[status][0], fg: S[status][1],
+      tasks: done + ' of ' + total, pct: (total ? Math.round(done / total * 100) : 0) + '%',
+      bar: status === 'Completed' ? '#0F6A49' : '#1B2550', dateColor: late ? '#9A4512' : '#4A5478'
+    });
+    const all = [
+      p('Brand portfolio site', 'Nour Studio', 'In progress', '10 Nov – 5 Dec', 6, 8, '8,400.00', true),
+      p('Booking page', 'Riad Amane', 'In progress', '25 Nov – 20 Dec', 1, 5, '3,600.00'),
+      p('Menu redesign', 'Atlas Café', 'In progress', '1 Dec – 12 Dec', 3, 4, '1,800.00'),
+      p('Donation form', 'Dar Lkhir', 'Pending', '15 Dec – 10 Jan', 0, 3, '2,520.00'),
+      p('Café website', 'Atlas Café', 'Completed', '2 Oct – 30 Oct', 7, 7, '6,000.00'),
+      p('Online shop setup', 'Tech Souk', 'Completed', '1 Sep – 20 Oct', 12, 12, '9,500.00'),
+      p('Class booking app', 'Oasis Fitness', 'Cancelled', '5 Aug – 30 Sep', 2, 9, '7,000.00')
+    ];
+    const tab = this.state.tab;
+    const names = ['All', 'Pending', 'In progress', 'Completed', 'Cancelled'];
+    return {
+      tabs: names.map((n) => {
+        const on = n === tab;
+        return {
+          label: n, count: n === 'All' ? all.length : all.filter((x) => x.status === n).length,
+          selected: on ? 'true' : 'false', bg: on ? '#1B2550' : '#FBFCFE', fg: on ? '#FBFCFE' : '#1B2550',
+          border: on ? '#1B2550' : '#C9D3E6', pick: () => this.setState({ tab: n })
+        };
+      }),
+      rows: tab === 'All' ? all : all.filter((x) => x.status === tab)
+    };
+  }
+}
+</script>
+</body>
+</html>

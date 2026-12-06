@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Project — Brand portfolio site</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#E9EDF4}
+a{color:#1B2550}a:hover{color:#0E1636}
+.num{font-variant-numeric:tabular-nums}
+input{font:inherit;color:#1B2550}
+input[type=checkbox]{width:22px;height:22px;accent-color:#0F6A49;margin:0;cursor:pointer}
+@media (max-width:820px){.hide-sm{display:none!important}}
+</style>
+</helmet>
+<div style="font-family:'Instrument Sans',system-ui,sans-serif;color:#1B2550;background:#E9EDF4;min-height:100vh">
+
+<header style="background:#FBFCFE;border-bottom:1px solid #C9D3E6">
+  <div style="max-width:1200px;margin:0 auto;padding:0 32px;display:flex;align-items:center;gap:32px;flex-wrap:wrap">
+    <a href="Main.dc.html" style="display:flex;align-items:center;gap:10px;padding:16px 0;text-decoration:none;font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:18px">
+      <svg width="24" height="24" viewBox="0 0 26 26" aria-hidden="true"><path d="M5 2h11l6 6v16H5z" fill="#FBFCFE" stroke="#1B2550" stroke-width="2" stroke-linejoin="round"/><path d="M16 2v6h6" fill="none" stroke="#1B2550" stroke-width="2" stroke-linejoin="round"/><path d="M9 14h9M9 18h6" stroke="#0F6A49" stroke-width="2" stroke-linecap="round"/></svg>
+      Freelance Manager
+    </a>
+    <nav aria-label="App" style="display:flex;gap:4px;font-size:15px;flex:1">
+      <a href="Dashboard.dc.html" style="padding:20px 12px 18px;text-decoration:none;color:#4A5478">Dashboard</a>
+      <a href="Clients.dc.html" style="padding:20px 12px 18px;text-decoration:none;color:#4A5478">Clients</a>
+      <a href="Projects.dc.html" aria-current="page" style="padding:20px 12px 18px;text-decoration:none;font-weight:600;border-bottom:2px solid #1B2550">Projects</a>
+      <a href="Invoice.dc.html" style="padding:20px 12px 18px;text-decoration:none;color:#4A5478">Invoices</a>
+    </nav>
+    <div class="hide-sm" style="display:flex;align-items:center;gap:10px;font-size:14px">
+      <span style="width:34px;height:34px;border-radius:50%;background:#1B2550;color:#FBFCFE;display:grid;place-items:center;font-weight:700;font-size:13px" aria-hidden="true">ML</span>
+      <span>Mariam Laghfiri</span>
+    </div>
+  </div>
+</header>
+
+<main style="max-width:1200px;margin:0 auto;padding:32px 32px 72px">
+  <a href="Projects.dc.html" style="font-size:14px;color:#4A5478;text-decoration:none">← All projects</a>
+
+  <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:flex-start;gap:24px;flex-wrap:wrap">
+    <div>
+      <h1 style="margin:0;font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:40px;letter-spacing:-0.02em">Brand portfolio site</h1>
+      <p style="margin:8px 0 0;font-size:16px;color:#4A5478;display:flex;gap:16px;flex-wrap:wrap"><a href="Clients.dc.html" style="font-weight:600">Nour Studio</a><span class="num">10 Nov – 5 Dec 2026</span></p>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:10px">
+      <div role="radiogroup" aria-label="Project status" style="display:flex;padding:4px;background:#FBFCFE;border:1px solid #C9D3E6;border-radius:11px">
+        <sc-for list="{{statuses}}" as="s" hint-placeholder-count="3">
+          <button role="radio" aria-checked="{{s.checked}}" onClick="{{s.pick}}" style="height:38px;padding:0 14px;border:0;border-radius:8px;background:{{s.bg}};color:{{s.fg}};font:inherit;font-size:14px;font-weight:600;cursor:pointer">{{s.label}}</button>
+        </sc-for>
+      </div>
+      <sc-if value="{{notCompleted}}" hint-placeholder-val="{{ true }}">
+        <button onClick="{{askComplete}}" style="height:44px;padding:0 18px;border:0;border-radius:9px;background:#0F6A49;color:#FBFCFE;font:inherit;font-weight:600;font-size:15px;cursor:pointer">Mark project as completed</button>
+      </sc-if>
+    </div>
+  </div>
+
+  <sc-if value="{{confirming}}" hint-placeholder-val="{{ false }}">
+    <div role="alertdialog" aria-label="Confirm completion" style="margin-top:18px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;background:#FBF3D2;border:1px solid #E8CF63;border-radius:12px;padding:16px 20px">
+      <span style="font-size:15px"><strong class="num">{{openText}}</strong> Complete the project anyway?</span>
+      <span style="display:flex;gap:10px">
+        <button onClick="{{complete}}" style="height:42px;padding:0 16px;border:0;border-radius:9px;background:#1B2550;color:#FBFCFE;font:inherit;font-weight:600;cursor:pointer">Complete project</button>
+        <button onClick="{{cancel}}" style="height:42px;padding:0 16px;border:1px solid #C9D3E6;border-radius:9px;background:#FBFCFE;color:#1B2550;font:inherit;font-weight:600;cursor:pointer">Keep working</button>
+      </span>
+    </div>
+  </sc-if>
+  <sc-if value="{{isCompleted}}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="margin-top:18px;background:#DCEFE6;color:#0F6A49;border-radius:12px;padding:14px 20px;font-weight:600">Project completed. It now counts in your finished work.</div>
+  </sc-if>
+
+  <section aria-label="Budget" style="margin-top:24px;background:#FBFCFE;border:1px solid #C9D3E6;border-radius:14px;padding:22px 26px">
+    <div style="display:flex;gap:40px;flex-wrap:wrap">
+      <div><div style="font-size:14px;color:#4A5478">Budget</div><div class="num" style="font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:28px">8,400.00</div></div>
+      <div><div style="font-size:14px;color:#4A5478">Invoiced</div><div class="num" style="font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:28px">4,200.00</div></div>
+      <div><div style="font-size:14px;color:#4A5478">Paid</div><div class="num" style="font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:28px;color:#0F6A49">0.00</div></div>
+      <div><div style="font-size:14px;color:#4A5478">Expenses</div><div class="num" style="font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:28px">{{expTotal}}</div></div>
+    </div>
+    <div style="margin-top:16px;height:12px;border-radius:6px;background:#E9EDF4;display:flex;overflow:hidden" role="img" aria-label="50% of budget invoiced, 4% spent on expenses">
+      <span style="width:50%;background:#1B2550"></span><span style="width:4%;background:#9A4512"></span>
+    </div>
+    <div style="margin-top:8px;display:flex;gap:18px;font-size:13px;color:#4A5478">
+      <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#1B2550;margin-right:6px"></span>Invoiced 50%</span>
+      <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#9A4512;margin-right:6px"></span>Expenses 4%</span>
+    </div>
+  </section>
+
+  <div style="margin-top:24px;display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start">
+    <section aria-labelledby="tasks" style="flex:999 1 520px;min-width:0;background:#FBFCFE;border:1px solid #C9D3E6;border-radius:14px;padding:22px 26px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline">
+        <h2 id="tasks" style="margin:0;font-family:'Bricolage Grotesque',sans-serif;font-weight:600;font-size:21px">Tasks</h2>
+        <span class="num" style="font-size:14px;color:#4A5478">{{doneCount}} of {{taskCount}} done</span>
+      </div>
+      <div style="margin-top:14px;display:flex;gap:8px">
+        <input aria-label="New task" placeholder="Add a task and press Enter" value="{{draft}}" onChange="{{typeDraft}}" onKeyDown="{{enterDraft}}" style="flex:1;height:46px;padding:0 14px;border:1px solid #C9D3E6;border-radius:9px;background:#FBFCFE;font-size:15px">
+        <button onClick="{{addTask}}" style="height:46px;padding:0 16px;border:0;border-radius:9px;background:#1B2550;color:#FBFCFE;font:inherit;font-weight:600;cursor:pointer">Add task</button>
+      </div>
+      <ul style="list-style:none;margin:12px 0 0;padding:0">
+        <sc-for list="{{tasks}}" as="t" hint-placeholder-count="6">
+          <li style="display:flex;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid #E9EDF4">
+            <input type="checkbox" checked="{{t.done}}" onChange="{{t.toggle}}" aria-label="{{t.title}}">
+            <span style="flex:1;font-size:16px;color:{{t.color}};text-decoration:{{t.deco}}">{{t.title}}</span>
+            <span class="num" style="font-size:13px;color:#4A5478">{{t.due}}</span>
+          </li>
+        </sc-for>
+      </ul>
+    </section>
+
+    <div style="flex:1 1 360px;display:flex;flex-direction:column;gap:24px">
+      <section aria-labelledby="exp" style="background:#FBFCFE;border:1px solid #C9D3E6;border-radius:14px;padding:22px 26px">
+        <h2 id="exp" style="margin:0;font-family:'Bricolage Grotesque',sans-serif;font-weight:600;font-size:21px">Expenses</h2>
+        <div style="margin-top:10px">
+          <sc-for list="{{expenses}}" as="e" hint-placeholder-count="3">
+            <div style="display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid #E9EDF4">
+              <span><span style="display:block;font-weight:600">{{e.desc}}</span><span class="num" style="font-size:13px;color:#4A5478">{{e.date}}</span></span>
+              <span class="num">{{e.amount}}</span>
+            </div>
+          </sc-for>
+          <div style="display:flex;justify-content:space-between;padding:12px 0 0;font-weight:700"><span>Total</span><span class="num">{{expTotal}}</span></div>
+        </div>
+        <button style="margin-top:14px;width:100%;height:44px;border:1px dashed #9AA6C2;border-radius:9px;background:transparent;color:#1B2550;font:inherit;font-weight:600;cursor:pointer">Log expense</button>
+      </section>
+
+      <section aria-labelledby="inv" style="background:#FBFCFE;border:1px solid #C9D3E6;border-radius:14px;padding:22px 26px">
+        <h2 id="inv" style="margin:0;font-family:'Bricolage Grotesque',sans-serif;font-weight:600;font-size:21px">Invoices</h2>
+        <a href="Invoice.dc.html" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;padding:11px 0;border-bottom:1px solid #E9EDF4;text-decoration:none">
+          <span class="num" style="font-weight:600">INV-2026-013</span>
+          <span style="display:flex;gap:10px;align-items:center"><span class="num">4,200.00</span><span style="padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#F3DC6B">Sent</span></span>
+        </a>
+        <a href="InvoiceEditor.dc.html" style="margin-top:14px;display:flex;justify-content:center;align-items:center;height:46px;border-radius:9px;background:#1B2550;color:#FBFCFE;text-decoration:none;font-weight:600">Create invoice from this project</a>
+        <p style="margin:8px 0 0;font-size:13px;color:#4A5478">Done tasks and expenses are added as suggested lines.</p>
+      </section>
+    </div>
+  </div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      status: 'In progress', confirming: false, draft: '',
+      tasks: [
+        { title: 'Kick-off call and moodboard', done: true, due: '12 Nov' },
+        { title: 'Homepage design', done: true, due: '18 Nov' },
+        { title: 'Portfolio grid and project pages', done: true, due: '24 Nov' },
+        { title: 'Contact form', done: true, due: '27 Nov' },
+        { title: 'Arabic and French translations', done: true, due: '29 Nov' },
+        { title: 'Performance pass', done: true, due: '1 Dec' },
+        { title: 'Client review round', done: false, due: '3 Dec' },
+        { title: 'Launch and handover', done: false, due: '5 Dec' }
+      ]
+    };
+  }
+  renderVals() {
+    const s = this.state;
+    const open = s.tasks.filter((t) => !t.done).length;
+    const setStatus = (label) => this.setState({ status: label, confirming: false });
+    const add = () => {
+      const title = s.draft.trim();
+      if (title) this.setState({ draft: '', tasks: s.tasks.concat([{ title, done: false, due: '—' }]) });
+    };
+    return {
+      statuses: ['Pending', 'In progress', 'Completed'].map((label) => {
+        const on = label === s.status;
+        return { label, checked: on ? 'true' : 'false', bg: on ? (label === 'Completed' ? '#0F6A49' : '#1B2550') : 'transparent', fg: on ? '#FBFCFE' : '#4A5478', pick: () => setStatus(label) };
+      }),
+      notCompleted: s.status !== 'Completed',
+      isCompleted: s.status === 'Completed',
+      confirming: s.confirming,
+      openText: open === 1 ? '1 task is still open.' : open + ' tasks are still open.',
+      askComplete: () => (open > 0 ? this.setState({ confirming: true }) : setStatus('Completed')),
+      complete: () => setStatus('Completed'),
+      cancel: () => this.setState({ confirming: false }),
+      draft: s.draft,
+      typeDraft: (e) => this.setState({ draft: e.target.value }),
+      enterDraft: (e) => { if (e.key === 'Enter') add(); },
+      addTask: add,
+      taskCount: s.tasks.length,
+      doneCount: s.tasks.length - open,
+      tasks: s.tasks.map((t, i) => ({
+        ...t, color: t.done ? '#4A5478' : '#1B2550', deco: t.done ? 'line-through' : 'none',
+        toggle: () => this.setState({ tasks: s.tasks.map((x, j) => (j === i ? { ...x, done: !x.done } : x)), confirming: false })
+      })),
+      expenses: [
+        { desc: 'Hosting (12 months)', date: '14 Nov', amount: '300.00' },
+        { desc: 'Stock photos', date: '20 Nov', amount: '25.50' }
+      ],
+      expTotal: '325.50'
+    };
+  }
+}
+</script>
+</body>
+</html>
