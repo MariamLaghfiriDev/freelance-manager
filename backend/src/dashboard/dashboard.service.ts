@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { Client } from '../clients/client.entity';
 import { Project, ProjectStatus } from '../projects/project.entity';
 import { Invoice, InvoiceStatus } from '../invoices/invoice.entity';
+import { InvoicesService } from '../invoices/invoices.service';
 
 @Injectable()
 export class DashboardService {
@@ -14,9 +15,12 @@ export class DashboardService {
     private projectsRepository: Repository<Project>,
     @InjectRepository(Invoice)
     private invoicesRepository: Repository<Invoice>,
+    private invoicesService: InvoicesService,
   ) {}
 
   async getDashboard(userId: string) {
+    await this.invoicesService.refreshOverdue(userId);
+
     const [
       totalClients,
       projectCounts,

@@ -10,6 +10,7 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { ClientsService } from './clients.service';
 import { CreateClientDto } from './dto/create-client.dto';
@@ -35,14 +36,14 @@ export class ClientsController {
   }
 
   @Get(':id')
-  findOne(@GetUser() user: User, @Param('id') id: string) {
+  findOne(@GetUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
     return this.clientsService.findOne(user.id, id);
   }
 
   @Patch(':id')
   update(
     @GetUser() user: User,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateClientDto,
   ) {
     return this.clientsService.update(user.id, id, dto);
@@ -50,7 +51,7 @@ export class ClientsController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@GetUser() user: User, @Param('id') id: string) {
+  remove(@GetUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
     return this.clientsService.remove(user.id, id);
   }
 }

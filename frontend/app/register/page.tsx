@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import toast from "react-hot-toast";
+import { apiErrorMessage } from "@/lib/payload";
 
 export default function RegisterPage() {
   const { register } = useAuth();
@@ -21,8 +22,12 @@ export default function RegisterPage() {
       await register(fullName, email, password);
       toast.success("Account created! Please sign in.");
       router.push("/login");
-    } catch {
-      toast.error("Registration failed. Email may already be in use.");
+    } catch (err) {
+      // The API says what is actually wrong, e.g. "password must be longer
+      // than or equal to 8 characters" or that the email is taken.
+      toast.error(
+        apiErrorMessage(err, "Registration failed. Email may already be in use."),
+      );
     } finally {
       setLoading(false);
     }
@@ -81,11 +86,11 @@ export default function RegisterPage() {
               <input
                 type="password"
                 required
-                minLength={6}
+                minLength={8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition"
-                placeholder="Min. 6 characters"
+                placeholder="Min. 8 characters"
               />
             </div>
 

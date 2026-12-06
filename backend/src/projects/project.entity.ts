@@ -7,6 +7,7 @@ import {
   ManyToOne,
   JoinColumn,
 } from 'typeorm';
+import { decimalTransformer } from '../common/transformers/decimal.transformer';
 import { User } from '../users/user.entity';
 import { Client } from '../clients/client.entity';
 
@@ -41,7 +42,13 @@ export class Project {
   @Column({ type: 'date', nullable: true })
   endDate: Date;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    nullable: true,
+    transformer: decimalTransformer,
+  })
   budget: number;
 
   @ManyToOne(() => User, { onDelete: 'CASCADE' })

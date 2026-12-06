@@ -4,10 +4,7 @@ import { Repository } from 'typeorm';
 import { Client } from './client.entity';
 import { CreateClientDto } from './dto/create-client.dto';
 import { UpdateClientDto } from './dto/update-client.dto';
-import {
-  PaginationDto,
-  PaginatedResult,
-} from '../common/dto/pagination.dto';
+import { PaginationDto, PaginatedResult } from '../common/dto/pagination.dto';
 
 @Injectable()
 export class ClientsService {
@@ -44,7 +41,11 @@ export class ClientsService {
     return client;
   }
 
-  async update(userId: string, id: string, dto: UpdateClientDto): Promise<Client> {
+  async update(
+    userId: string,
+    id: string,
+    dto: UpdateClientDto,
+  ): Promise<Client> {
     const client = await this.findOne(userId, id);
     Object.assign(client, dto);
     return this.clientsRepository.save(client);

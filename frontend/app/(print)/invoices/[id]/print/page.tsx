@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
+import { formatMoney } from "@/lib/format";
 
 interface Invoice {
   id: string;
@@ -25,9 +26,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
   overdue: { bg: "#fee2e2", text: "#b91c1c" },
 };
 
-function fmt(n: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
-}
+
 
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
@@ -443,8 +442,8 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
                 <tr key={i}>
                   <td>{item.description}</td>
                   <td className="muted">{item.quantity}</td>
-                  <td className="muted">{fmt(item.unitPrice)}</td>
-                  <td style={{ fontWeight: 600, color: "#111827" }}>{fmt(item.total)}</td>
+                  <td className="muted">{formatMoney(item.unitPrice)}</td>
+                  <td style={{ fontWeight: 600, color: "#111827" }}>{formatMoney(item.total)}</td>
                 </tr>
               ))}
             </tbody>
@@ -455,11 +454,11 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
             <div className="totals-inner">
               <div className="totals-row">
                 <span>Subtotal</span>
-                <span>{fmt(invoice.totalAmount)}</span>
+                <span>{formatMoney(invoice.totalAmount)}</span>
               </div>
               <div className="totals-total">
                 <span>Total</span>
-                <span>{fmt(invoice.totalAmount)}</span>
+                <span>{formatMoney(invoice.totalAmount)}</span>
               </div>
             </div>
           </div>

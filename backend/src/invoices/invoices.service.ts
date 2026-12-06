@@ -1,56 +1,112 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { Invoice, InvoiceStatus } from './invoice.entity';
 import { InvoiceItem } from './invoice-item.entity';
 import { CreateInvoiceDto } from './dto/create-invoice.dto';
 import { UpdateInvoiceDto } from './dto/update-invoice.dto';
-import {
-  PaginationDto,
-  PaginatedResult,
-} from '../common/dto/pagination.dto';
+import { CreateInvoiceItemDto } from './dto/create-invoice-item.dto';
+import { ClientsService } from '../clients/clients.service';
+import { ProjectsService } from '../projects/projects.service';
+import { roundMoney } from '../common/utils/money';
+import { PaginationDto, PaginatedResult } from '../common/dto/pagination.dto';
 
 @Injectable()
 export class InvoicesService {
   constructor(
     @InjectRepository(Invoice)
     private invoicesRepository: Repository<Invoice>,
-    @InjectRepository(InvoiceItem)
-    private invoiceItemsRepository: Repository<InvoiceItem>,
     private dataSource: DataSource,
+    private clientsService: ClientsService,
+    private projectsService: ProjectsService,
   ) {}
 
-  private calculateTotal(
-    items: { quantity: number; unitPrice: number }[],
-  ): number {
-    return items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+  /**
+   * Next number for this user and year, based on the highest existing number
+   * (not a count — a count reuses numbers after a deletion).
+   */
+  private async generateInvoiceNumber(
+    manager: EntityManager,
+    userId: string,
+  ): Promise<string> {
+    const year = new Date().getFullYear();
+    const prefix = `INV-${year}-`;
+    const row = await manager
+      .createQueryBuilder(Invoice, 'invoice')
+      .select(
+        `MAX(CAST(SUBSTRING(invoice.invoiceNumber FROM ${prefix.length + 1}) AS INTEGER))`,
+        'max',
+      )
+      .where('invoice.userId = :userId', { userId })
+      .andWhere('invoice.invoiceNumber LIKE :prefix', { prefix: `${prefix}%` })
+      .getRawOne<{ max: number | null }>();
+    const next = (row?.max ?? 0) + 1;
+    return `${prefix}${String(next).padStart(3, '0')}`;
+  }
+
+  static calculateTotal(items: { quantity: number; unitPrice: number }[]) {
+    return roundMoney(
+      items.reduce(
+        (sum, item) => sum + roundMoney(item.quantity * item.unitPrice),
+        0,
+      ),
+    );
+  }
+
+  private buildItems(
+    manager: EntityManager,
+    invoiceId: string,
+    items: CreateInvoiceItemDto[],
+  ) {
+    return items.map((item) =>
+      manager.create(InvoiceItem, {
+        ...item,
+        total: roundMoney(item.quantity * item.unitPrice),
+        invoiceId,
+      }),
+    );
+  }
+
+  /** Client and (optional) project must belong to the user, and the project to the client. */
+  private async assertOwnership(
+    userId: string,
+    clientId: string,
+    projectId?: string | null,
+  ) {
+    await this.clientsService.findOne(userId, clientId);
+    if (projectId) {
+      const project = await this.projectsService.findOne(userId, projectId);
+      if (project.clientId !== clientId) {
+        throw new BadRequestException(
+          'projectId does not belong to the selected client',
+        );
+      }
+    }
+  }
+
+  /** Sent invoices past their due date become overdue. */
+  async refreshOverdue(userId: string): Promise<void> {
+    await this.invoicesRepository
+      .createQueryBuilder()
+      .update(Invoice)
+      .set({ status: InvoiceStatus.OVERDUE })
+      .where('userId = :userId', { userId })
+      .andWhere('status = :sent', { sent: InvoiceStatus.SENT })
+      .andWhere('dueDate < CURRENT_DATE')
+      .execute();
   }
 
   async create(userId: string, dto: CreateInvoiceDto): Promise<Invoice> {
-    const totalAmount = this.calculateTotal(dto.items);
+    await this.assertOwnership(userId, dto.clientId, dto.projectId);
 
-    const savedInvoice = await this.dataSource.transaction(async (manager) => {
-      const year = new Date().getFullYear();
-      const prefix = `INV-${year}-`;
-
-      const result = await manager
-        .createQueryBuilder(Invoice, 'invoice')
-        .setLock('pessimistic_write')
-        .select('MAX(invoice.invoiceNumber)', 'max')
-        .where('invoice.userId = :userId', { userId })
-        .andWhere('invoice.invoiceNumber LIKE :prefix', {
-          prefix: `${prefix}%`,
-        })
-        .getRawOne<{ max: string | null }>();
-
-      const last = result?.max
-        ? parseInt(result.max.replace(prefix, ''), 10)
-        : 0;
-      const invoiceNumber = `${prefix}${String(last + 1).padStart(3, '0')}`;
-
+    const id = await this.dataSource.transaction(async (manager) => {
       const invoice = manager.create(Invoice, {
-        invoiceNumber,
-        totalAmount,
+        invoiceNumber: await this.generateInvoiceNumber(manager, userId),
+        totalAmount: InvoicesService.calculateTotal(dto.items),
         userId,
         clientId: dto.clientId,
         projectId: dto.projectId,
@@ -59,20 +115,11 @@ export class InvoicesService {
         notes: dto.notes,
       });
       const saved = await manager.save(invoice);
-
-      const items = dto.items.map((item) =>
-        manager.create(InvoiceItem, {
-          ...item,
-          total: item.quantity * item.unitPrice,
-          invoiceId: saved.id,
-        }),
-      );
-      await manager.save(items);
-
-      return saved;
+      await manager.save(this.buildItems(manager, saved.id, dto.items));
+      return saved.id;
     });
 
-    return this.findOne(userId, savedInvoice.id);
+    return this.findOne(userId, id);
   }
 
   async findAll(
@@ -80,11 +127,10 @@ export class InvoicesService {
     status: InvoiceStatus | undefined,
     pagination: PaginationDto,
   ): Promise<PaginatedResult<Invoice>> {
+    await this.refreshOverdue(userId);
     const { page = 1, limit = 20 } = pagination;
-    const where: Record<string, unknown> = { userId };
-    if (status) where.status = status;
     const [data, total] = await this.invoicesRepository.findAndCount({
-      where,
+      where: { userId, ...(status ? { status } : {}) },
       relations: ['client', 'project', 'items'],
       order: { createdAt: 'DESC' },
       skip: (page - 1) * limit,
@@ -107,28 +153,32 @@ export class InvoicesService {
     id: string,
     dto: UpdateInvoiceDto,
   ): Promise<Invoice> {
-    await this.findOne(userId, id);
-
+    const invoice = await this.findOne(userId, id);
     const { items, ...scalar } = dto;
 
-    if (items !== undefined) {
-      await this.invoiceItemsRepository.delete({ invoiceId: id });
-      await this.invoiceItemsRepository.save(
-        items.map((item) =>
-          this.invoiceItemsRepository.create({
-            ...item,
-            total: item.quantity * item.unitPrice,
-            invoiceId: id,
-          }),
-        ),
-      );
-      (scalar as Record<string, unknown>).totalAmount =
-        this.calculateTotal(items);
+    const clientId = scalar.clientId ?? invoice.clientId;
+    const projectId =
+      scalar.projectId !== undefined ? scalar.projectId : invoice.projectId;
+    if (scalar.clientId !== undefined || scalar.projectId !== undefined) {
+      await this.assertOwnership(userId, clientId, projectId);
     }
 
-    if (Object.keys(scalar).length > 0) {
-      await this.invoicesRepository.update({ id, userId }, scalar);
-    }
+    await this.dataSource.transaction(async (manager) => {
+      if (items) {
+        await manager.delete(InvoiceItem, { invoiceId: id });
+        await manager.save(this.buildItems(manager, id, items));
+      }
+      await manager.update(
+        Invoice,
+        { id, userId },
+        {
+          ...scalar,
+          ...(items
+            ? { totalAmount: InvoicesService.calculateTotal(items) }
+            : {}),
+        },
+      );
+    });
 
     return this.findOne(userId, id);
   }

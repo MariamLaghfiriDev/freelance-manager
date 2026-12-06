@@ -1,7 +1,8 @@
-import { IsString, IsEmail, IsOptional } from 'class-validator';
+import { IsString, IsNotEmpty, IsEmail, IsOptional } from 'class-validator';
 
 export class CreateClientDto {
   @IsString()
+  @IsNotEmpty()
   fullName: string;
 
   @IsEmail()

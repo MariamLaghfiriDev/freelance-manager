@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
+import { formatMoney } from "@/lib/format";
 
 interface Invoice {
   id: string;
@@ -26,9 +27,7 @@ const STATUS_COLORS: Record<string, string> = {
 };
 const STATUS_LABELS: Record<string, string> = { draft: "Draft", sent: "Sent", paid: "Paid", overdue: "Overdue" };
 
-function fmt(n: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
-}
+
 
 export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]">) {
   const [id, setId] = useState<string | null>(null);
@@ -139,8 +138,8 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
                 <tr key={idx}>
                   <td className="px-5 py-3.5 text-gray-900">{item.description}</td>
                   <td className="px-5 py-3.5 text-gray-500 text-center">{item.quantity}</td>
-                  <td className="px-5 py-3.5 text-gray-500 text-right">{fmt(item.unitPrice)}</td>
-                  <td className="px-5 py-3.5 font-medium text-gray-900 text-right">{fmt(item.total)}</td>
+                  <td className="px-5 py-3.5 text-gray-500 text-right">{formatMoney(item.unitPrice)}</td>
+                  <td className="px-5 py-3.5 font-medium text-gray-900 text-right">{formatMoney(item.total)}</td>
                 </tr>
               ))}
             </tbody>
@@ -152,11 +151,11 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
           <div className="w-64 space-y-2">
             <div className="flex justify-between text-sm text-gray-500">
               <span>Subtotal</span>
-              <span>{fmt(invoice.totalAmount)}</span>
+              <span>{formatMoney(invoice.totalAmount)}</span>
             </div>
             <div className="flex justify-between font-semibold text-base border-t border-gray-100 pt-2">
               <span>Total</span>
-              <span className="text-[#c8a97e]">{fmt(invoice.totalAmount)}</span>
+              <span className="text-[#c8a97e]">{formatMoney(invoice.totalAmount)}</span>
             </div>
           </div>
         </div>

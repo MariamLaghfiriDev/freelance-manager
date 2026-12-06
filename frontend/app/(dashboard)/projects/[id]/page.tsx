@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
+import { formatMoney } from "@/lib/format";
+import { stripEmpty, apiErrorMessage } from "@/lib/payload";
 
 interface Project {
   id: string;
@@ -135,7 +137,8 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
     e.preventDefault();
     if (!id) return;
     setSavingTask(true);
-    const payload = { ...taskForm, dueDate: taskForm.dueDate || undefined, description: taskForm.description || undefined, projectId: id };
+    // No projectId in the body: it comes from the URL (/projects/:id/tasks).
+    const payload = stripEmpty(taskForm);
     try {
       if (editingTask) {
         const res = await api.patch<Task>(`/projects/${id}/tasks/${editingTask.id}`, payload);
@@ -147,7 +150,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
         toast.success("Task added");
       }
       setShowTaskForm(false);
-    } catch { toast.error("Failed to save task"); }
+    } catch (err) { toast.error(apiErrorMessage(err, "Failed to save task")); }
     finally { setSavingTask(false); }
   }
 
@@ -170,7 +173,15 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
     e.preventDefault();
     if (!id) return;
     setSavingExpense(true);
-    const payload = { ...expenseForm, amount: Number(expenseForm.amount), category: expenseForm.category || undefined, projectId: id };
+    // No projectId in the body: it comes from the URL (/projects/:id/expenses).
+    const payload = {
+      ...stripEmpty({
+        description: expenseForm.description,
+        date: expenseForm.date,
+        category: expenseForm.category,
+      }),
+      amount: Number(expenseForm.amount),
+    };
     try {
       if (editingExpense) {
         const res = await api.patch<Expense>(`/projects/${id}/expenses/${editingExpense.id}`, payload);
@@ -182,7 +193,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
         toast.success("Expense added");
       }
       setShowExpenseForm(false);
-    } catch { toast.error("Failed to save expense"); }
+    } catch (err) { toast.error(apiErrorMessage(err, "Failed to save expense")); }
     finally { setSavingExpense(false); }
   }
 
@@ -197,7 +208,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
     finally { setDeletingExpenseId(null); }
   }
 
-  const totalExpenses = expenses.reduce((s, e) => s + Number(e.amount), 0);
+  const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
 
   if (loading) return (
     <div className="flex items-center justify-center h-64">
@@ -233,7 +244,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
           {project.budget && (
             <div className="text-right shrink-0">
               <p className="text-xs text-gray-400">Budget</p>
-              <p className="text-lg font-semibold text-[#c8a97e]">${Number(project.budget).toLocaleString()}</p>
+              <p className="text-lg font-semibold text-[#c8a97e]">{formatMoney(project.budget)}</p>
             </div>
           )}
         </div>
@@ -324,7 +335,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
           {totalExpenses > 0 && (
             <div className="bg-[#c8a97e]/10 border border-[#c8a97e]/20 rounded-lg px-4 py-3 flex items-center justify-between">
               <span className="text-sm text-gray-600">Total expenses</span>
-              <span className="text-sm font-semibold text-[#c8a97e]">${totalExpenses.toLocaleString()}</span>
+              <span className="text-sm font-semibold text-[#c8a97e]">{formatMoney(totalExpenses)}</span>
             </div>
           )}
           <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
@@ -350,7 +361,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
                       <td className="px-5 py-3.5 font-medium text-gray-900">{ex.description}</td>
                       <td className="px-5 py-3.5 text-gray-500">{ex.category ?? "—"}</td>
                       <td className="px-5 py-3.5 text-gray-500 text-xs">{new Date(ex.date).toLocaleDateString()}</td>
-                      <td className="px-5 py-3.5 font-medium text-gray-900">${Number(ex.amount).toLocaleString()}</td>
+                      <td className="px-5 py-3.5 font-medium text-gray-900">{formatMoney(ex.amount)}</td>
                       <td className="px-5 py-3.5">
                         <div className="flex items-center justify-end gap-2">
                           <button onClick={() => openEditExpense(ex)} className="text-xs text-gray-400 hover:text-gray-700 px-2.5 py-1 rounded-md hover:bg-gray-100 transition-colors">Edit</button>
