@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
+import { formatMoney } from "@/lib/format";
+import { stripEmpty, apiErrorMessage } from "@/lib/payload";
 
 interface Client { id: string; fullName: string; }
 interface Project { id: string; title: string; }
@@ -114,14 +116,22 @@ export default function InvoicesPage() {
       status: inv.status,
       notes: inv.notes ?? "",
     });
-    setItems(inv.items.length > 0 ? inv.items.map((i) => ({ description: i.description, quantity: Number(i.quantity), unitPrice: Number(i.unitPrice) })) : [{ ...EMPTY_ITEM }]);
+    setItems(inv.items.length > 0 ? inv.items.map((i) => ({ description: i.description, quantity: i.quantity, unitPrice: i.unitPrice })) : [{ ...EMPTY_ITEM }]);
     setShowForm(true);
   }
 
   function updateItem(idx: number, key: keyof InvoiceItem, val: string) {
-    setItems((prev) => prev.map((item, i) =>
-      i === idx ? { ...item, [key]: key === "description" ? val : Number(val) } : item
-    ));
+    setItems((prev) => prev.map((item, i) => {
+      if (i !== idx) return item;
+      if (key === "description") return { ...item, description: val };
+      // quantity must be a whole number, unit price at most 2 decimals,
+      // otherwise the API rejects the line with a 400.
+      const n = Number(val);
+      if (!Number.isFinite(n)) return { ...item, [key]: 0 };
+      return key === "quantity"
+        ? { ...item, quantity: Math.trunc(n) }
+        : { ...item, unitPrice: Math.round(n * 100) / 100 };
+    }));
   }
 
   function addItem() { setItems((prev) => [...prev, { ...EMPTY_ITEM }]); }
@@ -131,12 +141,21 @@ export default function InvoicesPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (items.length === 0) return toast.error("An invoice needs at least one line");
     if (items.some((i) => !i.description)) return toast.error("All items need a description");
+    if (items.some((i) => !Number.isInteger(i.quantity) || i.quantity < 1))
+      return toast.error("Quantity must be a whole number, 1 or more");
+    if (items.some((i) => !(i.unitPrice > 0)))
+      return toast.error("Unit price must be greater than 0");
     setSaving(true);
     const payload = {
-      ...form,
-      projectId: form.projectId || undefined,
-      notes: form.notes || undefined,
+      ...stripEmpty({
+        clientId: form.clientId,
+        projectId: form.projectId,
+        dueDate: form.dueDate,
+        status: form.status,
+        notes: form.notes,
+      }),
       items,
     };
     try {
@@ -149,7 +168,7 @@ export default function InvoicesPage() {
       }
       setShowForm(false);
       load(page, filter);
-    } catch { toast.error("Failed to save invoice"); }
+    } catch (err) { toast.error(apiErrorMessage(err, "Failed to save invoice")); }
     finally { setSaving(false); }
   }
 
@@ -222,7 +241,7 @@ export default function InvoicesPage() {
                   </td>
                   <td className="px-5 py-3.5 text-gray-500">{inv.client?.fullName ?? "—"}</td>
                   <td className="px-5 py-3.5 text-gray-500 text-xs">{new Date(inv.dueDate).toLocaleDateString()}</td>
-                  <td className="px-5 py-3.5 font-medium text-gray-900">${Number(inv.totalAmount).toLocaleString()}</td>
+                  <td className="px-5 py-3.5 font-medium text-gray-900">{formatMoney(inv.totalAmount)}</td>
                   <td className="px-5 py-3.5">
                     <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${STATUS_COLORS[inv.status]}`}>
                       {STATUS_LABELS[inv.status]}
@@ -324,11 +343,11 @@ export default function InvoicesPage() {
                         className="w-full px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:bg-[#c8a97e]/5 transition" />
                     </div>
                     <div className="col-span-2 border-r border-gray-100">
-                      <input type="number" min={1} value={item.quantity} onChange={(e) => updateItem(idx, "quantity", e.target.value)}
+                      <input type="number" min={1} step="1" value={item.quantity} onChange={(e) => updateItem(idx, "quantity", e.target.value)}
                         className="w-full px-3 py-2.5 text-sm text-gray-900 text-center outline-none focus:bg-[#c8a97e]/5 transition" />
                     </div>
                     <div className="col-span-3 border-r border-gray-100">
-                      <input type="number" min={0} step="0.01" value={item.unitPrice} onChange={(e) => updateItem(idx, "unitPrice", e.target.value)}
+                      <input type="number" min="0.01" step="0.01" value={item.unitPrice} onChange={(e) => updateItem(idx, "unitPrice", e.target.value)}
                         className="w-full px-3 py-2.5 text-sm text-gray-900 text-right outline-none focus:bg-[#c8a97e]/5 transition" />
                     </div>
                     <div className="col-span-1 flex justify-center">
@@ -347,7 +366,7 @@ export default function InvoicesPage() {
                   + Add line item
                 </button>
                 <span className="text-sm font-semibold text-gray-900">
-                  Total: ${itemsTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  Total: {formatMoney(itemsTotal)}
                 </span>
               </div>
             </div>

@@ -10,6 +10,7 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { InvoicesService } from './invoices.service';
 import { CreateInvoiceDto } from './dto/create-invoice.dto';
@@ -17,8 +18,7 @@ import { UpdateInvoiceDto } from './dto/update-invoice.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { GetUser } from '../common/decorators/get-user.decorator';
 import { User } from '../users/user.entity';
-import { InvoiceStatus } from './invoice.entity';
-import { PaginationDto } from '../common/dto/pagination.dto';
+import { InvoiceListQueryDto } from '../common/dto/list-query.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('invoices')
@@ -31,23 +31,19 @@ export class InvoicesController {
   }
 
   @Get()
-  findAll(
-    @GetUser() user: User,
-    @Query('status') status?: InvoiceStatus,
-    @Query() pagination?: PaginationDto,
-  ) {
-    return this.invoicesService.findAll(user.id, status, pagination);
+  findAll(@GetUser() user: User, @Query() query: InvoiceListQueryDto) {
+    return this.invoicesService.findAll(user.id, query.status, query);
   }
 
   @Get(':id')
-  findOne(@GetUser() user: User, @Param('id') id: string) {
+  findOne(@GetUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
     return this.invoicesService.findOne(user.id, id);
   }
 
   @Patch(':id')
   update(
     @GetUser() user: User,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateInvoiceDto,
   ) {
     return this.invoicesService.update(user.id, id, dto);
@@ -55,7 +51,7 @@ export class InvoicesController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@GetUser() user: User, @Param('id') id: string) {
+  remove(@GetUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
     return this.invoicesService.remove(user.id, id);
   }
 }

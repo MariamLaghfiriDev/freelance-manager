@@ -14,7 +14,8 @@ export class User {
   @Column({ unique: true })
   email: string;
 
-  @Column()
+  // Never returned by default queries; use UsersService.findByEmailWithPassword.
+  @Column({ select: false })
   password: string;
 
   @Column()

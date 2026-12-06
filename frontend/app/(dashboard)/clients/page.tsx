@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
+import { stripEmpty, apiErrorMessage } from "@/lib/payload";
 
 interface Client {
   id: string;
@@ -137,16 +138,16 @@ export default function ClientsPage() {
     setSaving(true);
     try {
       if (editing) {
-        await api.patch(`/clients/${editing.id}`, form);
+        await api.patch(`/clients/${editing.id}`, stripEmpty(form));
         toast.success("Client updated");
       } else {
-        await api.post("/clients", form);
+        await api.post("/clients", stripEmpty(form));
         toast.success("Client added");
       }
       setShowForm(false);
       load(page);
-    } catch {
-      toast.error("Failed to save client");
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Failed to save client"));
     } finally {
       setSaving(false);
     }

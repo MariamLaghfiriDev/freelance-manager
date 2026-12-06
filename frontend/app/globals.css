@@ -1,24 +1,112 @@
 @import "tailwindcss";
 
-:root {
-  --accent: #c8a97e;
-  --accent-dark: #b8935f;
+/* Ledger palette — see AUDIT.md "Design" section */
+@theme {
+  --color-ink: #1b2550;
+  --color-ink-soft: #4a5478;
+  --color-ledger: #e9edf4;
+  --color-paper: #fbfcfe;
+  --color-rule: #c9d3e6;
+  --color-paid: #137a55;
+  --color-paid-soft: #dcefe6;
+  --color-due: #b4541a;
+  --color-due-soft: #f8e6d8;
+  --color-mark: #f3dc6b;
+
+  --font-display: "Bricolage Grotesque Variable", ui-sans-serif, system-ui,
+    sans-serif;
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
-* {
-  box-sizing: border-box;
+html {
+  color-scheme: light;
 }
 
+body {
+  background: var(--color-ledger);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 0;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* --- Hero invoice: the one orchestrated moment on the page --- */
+@keyframes line-in {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes stamp {
+  0% {
+    opacity: 0;
+    transform: rotate(-14deg) scale(1.9);
+  }
+  60% {
+    opacity: 1;
+    transform: rotate(-14deg) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(-14deg) scale(1);
+  }
+}
+@keyframes underline {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.invoice-line {
+  opacity: 0;
+  animation: line-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+  animation-delay: calc(0.35s + var(--i) * 0.32s);
+}
+.invoice-total-mark {
+  transform-origin: left;
+  transform: scaleX(0);
+  animation: underline 0.5s ease-out 1.9s forwards;
+}
+.invoice-stamp {
+  opacity: 0;
+  animation: stamp 0.42s cubic-bezier(0.3, 1.4, 0.5, 1) 2.5s forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .invoice-line,
+  .invoice-total-mark,
+  .invoice-stamp {
+    animation: none;
+    opacity: 1;
+  }
+  .invoice-total-mark {
+    transform: scaleX(1);
+  }
+  .invoice-stamp {
+    transform: rotate(-14deg);
+  }
+}
+
+/* Kept from main: print view for invoices. */
 @media print {
   body { background: white; }
   .print\:hidden { display: none !important; }
   aside { display: none !important; }
   main { padding: 0 !important; }
-}
-
-body {
-  background: #ffffff;
-  color: #1a1a1a;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  -webkit-font-smoothing: antialiased;
 }

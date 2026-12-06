@@ -5,9 +5,13 @@ import { Project } from '../projects/project.entity';
 import { Invoice } from '../invoices/invoice.entity';
 import { DashboardService } from './dashboard.service';
 import { DashboardController } from './dashboard.controller';
+import { InvoicesModule } from '../invoices/invoices.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Client, Project, Invoice])],
+  imports: [
+    TypeOrmModule.forFeature([Client, Project, Invoice]),
+    InvoicesModule,
+  ],
   providers: [DashboardService],
   controllers: [DashboardController],
 })

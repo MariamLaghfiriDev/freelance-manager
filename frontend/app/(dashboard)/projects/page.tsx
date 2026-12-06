@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
+import { formatMoney } from "@/lib/format";
+import { stripEmpty, apiErrorMessage } from "@/lib/payload";
 
 interface Client { id: string; fullName: string; }
 interface Project {
@@ -151,11 +153,15 @@ export default function ProjectsPage() {
     e.preventDefault();
     setSaving(true);
     const payload = {
-      ...form,
-      budget: form.budget ? Number(form.budget) : undefined,
-      startDate: form.startDate || undefined,
-      endDate: form.endDate || undefined,
-      description: form.description || undefined,
+      ...stripEmpty({
+        title: form.title,
+        description: form.description,
+        status: form.status,
+        startDate: form.startDate,
+        endDate: form.endDate,
+        clientId: form.clientId,
+      }),
+      ...(form.budget ? { budget: Number(form.budget) } : {}),
     };
     try {
       if (editing) {
@@ -167,8 +173,8 @@ export default function ProjectsPage() {
       }
       setShowForm(false);
       load(page, filter);
-    } catch {
-      toast.error("Failed to save project");
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Failed to save project"));
     } finally {
       setSaving(false);
     }
@@ -263,7 +269,7 @@ export default function ProjectsPage() {
                     </span>
                   </td>
                   <td className="px-5 py-3.5 text-gray-500">
-                    {p.budget ? `$${Number(p.budget).toLocaleString()}` : "—"}
+                    {p.budget ? formatMoney(p.budget) : "—"}
                   </td>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center justify-end gap-2">

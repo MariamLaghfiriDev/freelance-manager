@@ -14,10 +14,14 @@ export class TasksService {
     private projectsService: ProjectsService,
   ) {}
 
-  async create(userId: string, dto: CreateTaskDto): Promise<Task> {
+  async create(
+    userId: string,
+    projectId: string,
+    dto: CreateTaskDto,
+  ): Promise<Task> {
     // Verify project belongs to user
-    await this.projectsService.findOne(userId, dto.projectId);
-    const task = this.tasksRepository.create(dto);
+    await this.projectsService.findOne(userId, projectId);
+    const task = this.tasksRepository.create({ ...dto, projectId });
     return this.tasksRepository.save(task);
   }
 
@@ -27,30 +31,35 @@ export class TasksService {
     status?: TaskStatus,
   ): Promise<Task[]> {
     await this.projectsService.findOne(userId, projectId);
-    const where: Record<string, unknown> = { projectId };
-    if (status) where.status = status;
     return this.tasksRepository.find({
-      where,
+      where: { projectId, ...(status ? { status } : {}) },
       order: { createdAt: 'DESC' },
     });
   }
 
-  async findOne(userId: string, id: string): Promise<Task> {
-    const task = await this.tasksRepository.findOne({ where: { id } });
+  async findOne(userId: string, projectId: string, id: string): Promise<Task> {
+    // Verify ownership via project, and that the task is in *this* project.
+    await this.projectsService.findOne(userId, projectId);
+    const task = await this.tasksRepository.findOne({
+      where: { id, projectId },
+    });
     if (!task) throw new NotFoundException(`Task ${id} not found`);
-    // Verify ownership via project
-    await this.projectsService.findOne(userId, task.projectId);
     return task;
   }
 
-  async update(userId: string, id: string, dto: UpdateTaskDto): Promise<Task> {
-    const task = await this.findOne(userId, id);
+  async update(
+    userId: string,
+    projectId: string,
+    id: string,
+    dto: UpdateTaskDto,
+  ): Promise<Task> {
+    const task = await this.findOne(userId, projectId, id);
     Object.assign(task, dto);
     return this.tasksRepository.save(task);
   }
 
-  async remove(userId: string, id: string): Promise<void> {
-    const task = await this.findOne(userId, id);
+  async remove(userId: string, projectId: string, id: string): Promise<void> {
+    const task = await this.findOne(userId, projectId, id);
     await this.tasksRepository.remove(task);
   }
 }

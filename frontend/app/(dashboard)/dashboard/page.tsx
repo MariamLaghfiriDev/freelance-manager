@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
+import { formatMoney } from "@/lib/format";
 
 interface DashboardData {
   totalClients: number;
@@ -50,13 +51,7 @@ const STATUS_LABELS: Record<string, string> = {
   overdue: "Overdue",
 };
 
-function fmt(amount: number) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  }).format(amount);
-}
+
 
 function StatCard({
   label,
@@ -126,13 +121,13 @@ export default function DashboardPage() {
         />
         <StatCard
           label="Revenue"
-          value={fmt(data.totalRevenue)}
+          value={formatMoney(data.totalRevenue)}
           sub="from paid invoices"
           accent
         />
         <StatCard
           label="Unpaid"
-          value={fmt(data.totalUnpaid)}
+          value={formatMoney(data.totalUnpaid)}
           sub={`${(data.invoices.sent ?? 0) + (data.invoices.overdue ?? 0)} invoices`}
         />
       </div>
@@ -172,7 +167,7 @@ export default function DashboardPage() {
                 </div>
                 <div className="flex items-center gap-3 ml-4 shrink-0">
                   {p.budget && (
-                    <span className="text-xs text-gray-500">{fmt(p.budget)}</span>
+                    <span className="text-xs text-gray-500">{formatMoney(p.budget)}</span>
                   )}
                   <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${STATUS_COLORS[p.status]}`}>
                     {STATUS_LABELS[p.status]}
@@ -206,7 +201,7 @@ export default function DashboardPage() {
                   <p className="text-xs text-gray-400 truncate">{inv.client?.fullName ?? "—"}</p>
                 </div>
                 <div className="flex items-center gap-3 ml-4 shrink-0">
-                  <span className="text-xs font-medium text-gray-700">{fmt(inv.totalAmount)}</span>
+                  <span className="text-xs font-medium text-gray-700">{formatMoney(inv.totalAmount)}</span>
                   <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${STATUS_COLORS[inv.status]}`}>
                     {STATUS_LABELS[inv.status]}
                   </span>
