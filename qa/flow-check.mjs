@@ -37,7 +37,12 @@ const results = [];
 const consoleErrors = [];
 let shot = 0;
 
-async function step(page, name, fn) {
+/**
+ * @param expected  console messages this step is meant to produce (a step that
+ *                  deliberately triggers a 401 will log "Failed to load
+ *                  resource ... 401"); anything else still fails the step.
+ */
+async function step(page, name, fn, { expected = null } = {}) {
   const before = consoleErrors.length;
   let detail = "";
   let pass = true;
@@ -47,7 +52,9 @@ async function step(page, name, fn) {
     pass = false;
     detail = String(err.message ?? err).split("\n")[0].slice(0, 160);
   }
-  const newErrors = consoleErrors.slice(before);
+  const newErrors = consoleErrors
+    .slice(before)
+    .filter((e) => !(expected && expected.test(e)));
   if (newErrors.length) {
     pass = false;
     detail = `${detail}${detail ? " | " : ""}console: ${newErrors[0].slice(0, 120)}`;
@@ -88,6 +95,11 @@ async function openPage(page, url, attempt = 0) {
       return openPage(page, url, attempt + 1);
     }
   }
+}
+
+async function tokenCookie(context) {
+  const cookies = await context.cookies();
+  return cookies.find((c) => c.name === "token") ?? null;
 }
 
 async function dismissToasts(page) {
@@ -252,13 +264,117 @@ await step(page, "create an invoice for the project", async () => {
   return `toast: "${msg}" — total shows $51.00`;
 });
 
+// ---------------------------------------------------------------- 3.1
+// Expired sign-in must not bounce between /login and /dashboard.
+
+await step(page, "signed out: /dashboard asks for a sign-in, the landing page does not", async () => {
+  // Start from a genuinely empty session, so this checks the middleware
+  // itself rather than the 401 handler.
+  await context.clearCookies();
+  await page.goto(`${WEB}/login`, { waitUntil: "networkidle" });
+  await page.evaluate(() => localStorage.clear());
+
+  await page.goto(`${WEB}/dashboard`, { waitUntil: "domcontentloaded" });
+  let path = new URL(page.url()).pathname;
+  if (path !== "/login") throw new Error(`/dashboard went to ${path}, not /login`);
+
+  // The landing page is public: being signed out must not hide it.
+  await page.goto(`${WEB}/`, { waitUntil: "domcontentloaded" });
+  path = new URL(page.url()).pathname;
+  if (path !== "/") throw new Error(`/ went to ${path} while signed out`);
+
+  // And /login stays put when there is no token cookie to bounce on.
+  await page.goto(`${WEB}/login`, { waitUntil: "domcontentloaded" });
+  path = new URL(page.url()).pathname;
+  if (path !== "/login") throw new Error(`/login went to ${path} with no cookie`);
+  return "/dashboard -> /login, / stays, /login stays";
+});
+await dismissToasts(page);
+
+await step(page, "expired session: a stale token lands on /login once", async () => {
+  // Plant a token that the API will reject, in both places the app reads.
+  await page.goto(`${WEB}/login`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    localStorage.setItem("token", "not-a-real-token");
+    localStorage.setItem("user", JSON.stringify({ id: "x", email: "x@x.com", fullName: "Stale" }));
+  });
+  await context.addCookies([
+    { name: "token", value: "not-a-real-token", url: WEB },
+  ]);
+
+  let loads = 0;
+  const countLoad = () => { loads += 1; };
+  page.on("load", countLoad);
+  const startedAt = Date.now();
+
+  await page.goto(`${WEB}/dashboard`);
+  // Settle: the 401 handler clears the session and sends us to /login.
+  await page.waitForURL(/\/login/, { timeout: 5000 });
+  await page.waitForTimeout(1500); // would catch a second bounce
+  const elapsed = Date.now() - startedAt;
+  page.off("load", countLoad);
+
+  const path = new URL(page.url()).pathname;
+  if (path !== "/login") throw new Error(`ended on ${path}, not /login`);
+  if (loads > 2) throw new Error(`took ${loads} page loads (max 2)`);
+  if (elapsed > 5000) throw new Error(`took ${elapsed}ms (max 5000)`);
+
+  const cookie = await tokenCookie(context);
+  if (cookie && cookie.value) throw new Error(`token cookie survived: "${cookie.value}"`);
+  const stored = await page.evaluate(() => ({
+    token: localStorage.getItem("token"),
+    user: localStorage.getItem("user"),
+  }));
+  if (stored.token || stored.user) throw new Error(`localStorage survived: ${JSON.stringify(stored)}`);
+
+  return `${loads} page load(s) in ${elapsed}ms, cookie and localStorage cleared`;
+}, { expected: /Failed to load resource.*401/i });
+await dismissToasts(page);
+
+await step(page, "wrong password shows an error without reloading", async () => {
+  await page.goto(`${WEB}/login`, { waitUntil: "networkidle" });
+  // If the page reloads, this marker disappears.
+  await page.evaluate(() => { window.__noReload = true; });
+
+  await page.getByPlaceholder("you@example.com").fill(user.email);
+  await page.locator('input[type="password"]').fill("definitely-wrong");
+  await page.getByRole("button", { name: /sign in/i }).click();
+
+  const msg = await toast(page);
+  if (!/invalid|password|too many/i.test(msg)) throw new Error(`unexpected toast: "${msg || "(none)"}"`);
+  const survived = await page.evaluate(() => window.__noReload === true);
+  if (!survived) throw new Error("the page reloaded instead of showing the error");
+  if (new URL(page.url()).pathname !== "/login") throw new Error(`navigated to ${new URL(page.url()).pathname}`);
+  return `toast: "${msg}" — still on /login, no reload`;
+}, { expected: /Failed to load resource.*401/i });
+await dismissToasts(page);
+await pace();
+
+await step(page, "sign in, then Sign out clears the cookie", async () => {
+  await page.getByPlaceholder("you@example.com").fill(user.email);
+  await page.locator('input[type="password"]').fill(user.password);
+  await page.getByRole("button", { name: /sign in/i }).click();
+  await page.waitForURL(/\/dashboard/, { timeout: 15000 });
+  const signedIn = await tokenCookie(context);
+  if (!signedIn?.value) throw new Error("no token cookie after signing in");
+
+  await page.getByRole("button", { name: /^Sign out$/ }).click();
+  await page.waitForURL(/\/login/, { timeout: 10000 });
+  await page.waitForTimeout(1000); // a stale cookie would bounce us back here
+  if (new URL(page.url()).pathname !== "/login") throw new Error(`bounced to ${new URL(page.url()).pathname}`);
+  const after = await tokenCookie(context);
+  if (after && after.value) throw new Error(`token cookie survived sign-out: "${after.value}"`);
+  return "/dashboard -> Sign out -> /login, cookie gone, no bounce back";
+});
+
 await browser.close();
 
 const failed = results.filter((r) => !r.pass);
 console.log(`\n==== ${results.length - failed.length}/${results.length} steps passed ====`);
 console.log(`screenshots: ${SHOTS}`);
-if (consoleErrors.length) {
-  console.log(`\n${consoleErrors.length} console error(s):`);
-  [...new Set(consoleErrors)].slice(0, 10).forEach((e) => console.log("  - " + e.slice(0, 200)));
+const unexpected = consoleErrors.filter((e) => !/Failed to load resource.*401/i.test(e));
+if (unexpected.length) {
+  console.log(`\n${unexpected.length} unexpected console error(s):`);
+  [...new Set(unexpected)].slice(0, 10).forEach((e) => console.log("  - " + e.slice(0, 200)));
 }
-if (failed.length || consoleErrors.length) process.exit(1);
+if (failed.length || unexpected.length) process.exit(1);

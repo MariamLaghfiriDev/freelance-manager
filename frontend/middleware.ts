@@ -1,21 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/register"];
+/** Pages that must never ask for a sign-in: the landing page and the forms. */
+const PUBLIC_PATHS = ["/", "/login", "/register"];
+
+/** Of those, the ones a signed-in visitor has no reason to see. */
+const AUTH_PATHS = ["/login", "/register"];
+
+const matches = (pathname: string, paths: string[]) =>
+  paths.some((p) => pathname === p || (p !== "/" && pathname.startsWith(p + "/")));
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  const isPublic = PUBLIC_PATHS.some(
-    (p) => pathname === p || pathname.startsWith(p + "/")
-  );
-
+  // Only the cookie is visible here — middleware runs on the server, so it
+  // cannot read the localStorage copy of the token.
   const token = request.cookies.get("token")?.value;
 
-  if (!isPublic && !token) {
+  if (!token && !matches(pathname, PUBLIC_PATHS)) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  if (isPublic && token) {
+  // With a token, /login and /register would only offer a second sign-in.
+  // The 401 handler clears the cookie before it sends an expired session
+  // here, so a stale token can't make this bounce back and forth.
+  if (token && matches(pathname, AUTH_PATHS)) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 

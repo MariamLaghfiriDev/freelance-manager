@@ -8,17 +8,15 @@ import {
   useSyncExternalStore,
 } from "react";
 import api from "./axios";
-
-interface User {
-  id: string;
-  email: string;
-  fullName: string;
-}
-
-interface Session {
-  token: string | null;
-  user: User | null;
-}
+import {
+  clearSession,
+  getServerSnapshot,
+  getSnapshot,
+  saveSession,
+  subscribe,
+  type Session,
+  type SessionUser,
+} from "./session";
 
 interface AuthContextValue extends Session {
   login: (email: string, password: string) => Promise<void>;
@@ -32,54 +30,10 @@ interface AuthContextValue extends Session {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-/**
- * The session lives in localStorage, which is an external store: the server
- * cannot see it. Reading it while computing initial state made the first
- * client render disagree with the server HTML (a hydration mismatch), so it is
- * read through `useSyncExternalStore` instead — the server snapshot is empty
- * and React re-reads the real one straight after hydration.
- */
-const EMPTY_SESSION: Session = { token: null, user: null };
-
-let snapshot: Session | null = null;
-const listeners = new Set<() => void>();
-
-function readSession(): Session {
-  if (typeof window === "undefined") return EMPTY_SESSION;
-  const raw = localStorage.getItem("user");
-  let user: User | null = null;
-  try {
-    user = raw ? (JSON.parse(raw) as User) : null;
-  } catch {
-    // A corrupt "user" entry should not break the whole app.
-    user = null;
-  }
-  return { token: localStorage.getItem("token"), user };
-}
-
-// Must return the same reference until the session actually changes.
-function getSnapshot(): Session {
-  snapshot ??= readSession();
-  return snapshot;
-}
-
-function getServerSnapshot(): Session {
-  return EMPTY_SESSION;
-}
-
-function subscribe(onChange: () => void) {
-  listeners.add(onChange);
-  return () => {
-    listeners.delete(onChange);
-  };
-}
-
-function setSession(next: Session) {
-  snapshot = next;
-  listeners.forEach((listener) => listener());
-}
-
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  // The session is an external store (localStorage + cookie), which the server
+  // cannot see. Reading it while computing initial state would make the first
+  // client render disagree with the server HTML.
   const { token, user } = useSyncExternalStore(
     subscribe,
     getSnapshot,
@@ -87,15 +41,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const login = useCallback(async (email: string, password: string) => {
-    const res = await api.post<{ token: string; user: User }>("/auth/login", {
-      email,
-      password,
-    });
-    const { token: newToken, user: newUser } = res.data;
-    localStorage.setItem("token", newToken);
-    localStorage.setItem("user", JSON.stringify(newUser));
-    document.cookie = `token=${newToken}; path=/; max-age=${7 * 24 * 3600}`;
-    setSession({ token: newToken, user: newUser });
+    const res = await api.post<{ token: string; user: SessionUser }>(
+      "/auth/login",
+      { email, password }
+    );
+    saveSession(res.data.token, res.data.user);
   }, []);
 
   const register = useCallback(
@@ -105,11 +55,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  // Same clearing path as the 401 handler, so sign-out can't leave the cookie
+  // behind and send the middleware bouncing back to /dashboard.
   const logout = useCallback(() => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    document.cookie = "token=; path=/; max-age=0";
-    setSession(EMPTY_SESSION);
+    clearSession();
   }, []);
 
   const value = useMemo(
