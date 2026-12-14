@@ -2,7 +2,7 @@
  * The signed-in session: a token plus the user it belongs to.
  *
  * It lives in localStorage (read by the axios interceptor) and in a `token`
- * cookie (read by the proxy/middleware, which runs on the server and cannot
+ * cookie (read by proxy.ts, which runs on the server and cannot
  * see localStorage). Both copies have to be written and cleared together —
  * leaving the cookie behind after a 401 is what made an expired sign-in bounce
  * between /login and /dashboard forever.
@@ -76,7 +76,7 @@ export function saveSession(token: string, user: SessionUser) {
 }
 
 /**
- * Wipe every copy of the session: localStorage, the cookie the middleware
+ * Wipe every copy of the session: localStorage, the cookie the proxy
  * reads, and the in-memory store. Used by sign-out and by the 401 handler.
  */
 export function clearSession() {

@@ -9,11 +9,11 @@ const AUTH_PATHS = ["/login", "/register"];
 const matches = (pathname: string, paths: string[]) =>
   paths.some((p) => pathname === p || (p !== "/" && pathname.startsWith(p + "/")));
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Only the cookie is visible here — middleware runs on the server, so it
-  // cannot read the localStorage copy of the token.
+  // Only the cookie is visible here — the proxy runs on the server (this is
+  // Next 16's name for middleware), so it cannot read the localStorage copy.
   const token = request.cookies.get("token")?.value;
 
   if (!token && !matches(pathname, PUBLIC_PATHS)) {

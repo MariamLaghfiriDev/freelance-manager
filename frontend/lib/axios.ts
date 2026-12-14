@@ -37,7 +37,7 @@ api.interceptors.response.use(
     if (status === 401 && typeof window !== "undefined") {
       // A wrong password must show its message, not reload the page.
       if (!isAuthRequest(error.config?.url)) {
-        // Clear localStorage AND the cookie the middleware reads. Clearing
+        // Clear localStorage AND the cookie the proxy reads. Clearing
         // only localStorage left the stale cookie in place, so /login was
         // redirected straight back to /dashboard — an endless loop.
         clearSession();

@@ -56,7 +56,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   // Same clearing path as the 401 handler, so sign-out can't leave the cookie
-  // behind and send the middleware bouncing back to /dashboard.
+  // behind and send the proxy bouncing back to /dashboard.
   const logout = useCallback(() => {
     clearSession();
   }, []);

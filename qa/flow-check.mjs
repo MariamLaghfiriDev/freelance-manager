@@ -320,7 +320,7 @@ await step(page, "create an invoice for the project", async () => {
 // Expired sign-in must not bounce between /login and /dashboard.
 
 await step(page, "signed out: /dashboard asks for a sign-in, the landing page does not", async () => {
-  // Start from a genuinely empty session, so this checks the middleware
+  // Start from a genuinely empty session, so this checks proxy.ts
   // itself rather than the 401 handler.
   await context.clearCookies();
   await page.goto(`${WEB}/login`, { waitUntil: "networkidle" });

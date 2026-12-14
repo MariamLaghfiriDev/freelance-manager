@@ -15,8 +15,12 @@ async function bootstrap() {
 
   // Behind a proxy every request arrives from the proxy's address, so the rate
   // limiter would count all users as one IP. Trusting one hop makes req.ip the
-  // client's own X-Forwarded-For address.
-  app.set('trust proxy', 1);
+  // client's own X-Forwarded-For address -- which also means that with nothing
+  // in front of the API, a client could send that header itself and dodge the
+  // limit. Off unless the deployment really has a proxy.
+  if (process.env.TRUST_PROXY === 'true') {
+    app.set('trust proxy', 1);
+  }
 
   const origins = (process.env.CORS_ORIGIN ?? 'http://localhost:3000')
     .split(',')
