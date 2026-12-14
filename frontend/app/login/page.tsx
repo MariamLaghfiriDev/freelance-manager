@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
-import toast from "react-hot-toast";
+import { showApiError } from "@/lib/api-error";
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -19,8 +19,10 @@ export default function LoginPage() {
     try {
       await login(email, password);
       router.push("/dashboard");
-    } catch {
-      toast.error("Invalid email or password");
+    } catch (err) {
+      // The API says "Invalid credentials"; a 429 or an unreachable API
+      // get their own message instead of blaming the password.
+      showApiError(err, "Invalid email or password");
     } finally {
       setLoading(false);
     }

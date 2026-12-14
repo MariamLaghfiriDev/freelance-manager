@@ -1,4 +1,5 @@
 import axios from "axios";
+import { showApiError } from "./api-error";
 import { clearSession } from "./session";
 
 const api = axios.create({
@@ -24,6 +25,14 @@ api.interceptors.response.use(
   (res) => res,
   (error) => {
     const status = error.response?.status;
+
+    // The two failures no page can phrase for itself: the rate limit, and an
+    // API that never answered. Everything else carries the API's own message,
+    // which each page shows through showApiError().
+    const unreachable = !error.response && error.code !== "ERR_CANCELED";
+    if (typeof window !== "undefined" && (status === 429 || unreachable)) {
+      showApiError(error);
+    }
 
     if (status === 401 && typeof window !== "undefined") {
       // A wrong password must show its message, not reload the page.

@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
-import { stripEmpty, apiErrorMessage } from "@/lib/payload";
+import { stripEmpty } from "@/lib/payload";
+import { showApiError } from "@/lib/api-error";
 
 interface Client {
   id: string;
@@ -105,8 +106,8 @@ export default function ClientsPage() {
       setTotal(res.data.total);
       setPage(res.data.page);
       setTotalPages(res.data.totalPages);
-    } catch {
-      toast.error("Failed to load clients");
+    } catch (err) {
+      showApiError(err, "Failed to load clients");
     } finally {
       setLoading(false);
     }
@@ -147,7 +148,7 @@ export default function ClientsPage() {
       setShowForm(false);
       load(page);
     } catch (err) {
-      toast.error(apiErrorMessage(err, "Failed to save client"));
+      showApiError(err, "Failed to save client");
     } finally {
       setSaving(false);
     }
@@ -159,8 +160,8 @@ export default function ClientsPage() {
       await api.delete(`/clients/${id}`);
       toast.success("Client deleted");
       load(page);
-    } catch {
-      toast.error("Failed to delete client");
+    } catch (err) {
+      showApiError(err, "Failed to delete client");
     } finally {
       setDeletingId(null);
     }

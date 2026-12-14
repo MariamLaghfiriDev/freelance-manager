@@ -5,7 +5,8 @@ import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
 import { formatMoney } from "@/lib/format";
-import { stripEmpty, apiErrorMessage } from "@/lib/payload";
+import { stripEmpty } from "@/lib/payload";
+import { showApiError } from "@/lib/api-error";
 
 interface Client { id: string; fullName: string; }
 interface Project { id: string; title: string; }
@@ -86,7 +87,7 @@ export default function InvoicesPage() {
       setTotalPages(invRes.data.totalPages);
       setClients(clientRes.data.data);
       setProjects(projRes.data.data);
-    } catch { toast.error("Failed to load invoices"); }
+    } catch (err) { showApiError(err, "Failed to load invoices"); }
     finally { setLoading(false); }
   }
 
@@ -168,7 +169,7 @@ export default function InvoicesPage() {
       }
       setShowForm(false);
       load(page, filter);
-    } catch (err) { toast.error(apiErrorMessage(err, "Failed to save invoice")); }
+    } catch (err) { showApiError(err, "Failed to save invoice"); }
     finally { setSaving(false); }
   }
 
@@ -178,7 +179,7 @@ export default function InvoicesPage() {
       await api.delete(`/invoices/${id}`);
       toast.success("Invoice deleted");
       load(page, filter);
-    } catch { toast.error("Failed to delete invoice"); }
+    } catch (err) { showApiError(err, "Failed to delete invoice"); }
     finally { setDeletingId(null); }
   }
 

@@ -1,5 +1,3 @@
-import { AxiosError } from "axios";
-
 /**
  * Drops empty strings, `null` and `undefined` from a request body.
  *
@@ -20,20 +18,4 @@ export function stripEmpty<T extends Record<string, unknown>>(
       ([, value]) => value !== "" && value !== null && value !== undefined,
     ),
   ) as Partial<T>;
-}
-
-/**
- * The message the API sent, falling back to a generic one.
- *
- * Nest's ValidationPipe returns `message` as a string or an array of strings
- * ("endDate must not be before startDate", "email must be an email"), which is
- * far more useful than "Failed to save…". Step 3.11 rolls this out everywhere.
- */
-export function apiErrorMessage(error: unknown, fallback: string): string {
-  const message = (
-    error as AxiosError<{ message?: string | string[] }> | undefined
-  )?.response?.data?.message;
-  if (Array.isArray(message) && message.length > 0) return message.join(", ");
-  if (typeof message === "string" && message) return message;
-  return fallback;
 }

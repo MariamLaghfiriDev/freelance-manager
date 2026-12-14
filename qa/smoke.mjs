@@ -4,8 +4,9 @@ const BASE = process.argv[2] ?? 'http://localhost:3001';
 const results = [];
 const stamp = Date.now();
 
-// The API throttles per endpoint (10/min, 5/min on auth), so a run of this
-// script can trip 429 even though nothing is wrong. Wait it out and retry.
+// Since roadmap 3.2 the limit is 120/min per route, with 5/min kept on
+// /auth/login and /auth/register (this script uses 3 and 2 of them). A repeat
+// run inside the same minute can still trip the auth limit, so retry on 429.
 async function call(method, path, body, token, attempt = 0) {
   const res = await fetch(BASE + path, {
     method,

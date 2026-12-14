@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import api from "@/lib/axios";
-import toast from "react-hot-toast";
 import { formatMoney } from "@/lib/format";
+import { showApiError } from "@/lib/api-error";
 
 interface DashboardData {
   totalClients: number;
@@ -81,7 +81,7 @@ export default function DashboardPage() {
     api
       .get<DashboardData>("/dashboard")
       .then((res) => setData(res.data))
-      .catch(() => toast.error("Failed to load dashboard"))
+      .catch((err) => showApiError(err, "Failed to load dashboard"))
       .finally(() => setLoading(false));
   }, []);
 

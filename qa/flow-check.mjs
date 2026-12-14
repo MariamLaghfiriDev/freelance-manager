@@ -23,10 +23,10 @@ const HEADED = process.argv.includes("--headed");
 const SHOTS = join(dirname(fileURLToPath(import.meta.url)), "screenshots");
 mkdirSync(SHOTS, { recursive: true });
 
-// The API still throttles 10 requests/min per endpoint (roadmap 3.2), so a
-// quick run would hit 429 and look like a real failure. Pace the writes.
-const RATE_WAIT = 7000;
-const pace = () => new Promise((r) => setTimeout(r, RATE_WAIT));
+// Roadmap 3.2 raised the global limit to 120/min per route and kept 5/min only
+// on /auth/login and /auth/register, so the writes no longer need pacing; the
+// last step deliberately spends the auth budget to check the 429 message.
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const stamp = Date.now();
 const user = { name: "Flow Check", email: `flow${stamp}@example.com`, password: "flowpass1" };
@@ -79,21 +79,60 @@ async function toast(page) {
 }
 
 /**
- * Open a page, and if the list request came back 429 (roadmap 3.2: 10/min per
- * endpoint) wait for the window to roll over and try again, so the rate limit
- * doesn't look like a broken page.
+ * Open a page, and if the list request was rate limited wait for the window to
+ * roll over and try again. After roadmap 3.2 this should never fire on a list
+ * route; it stays as a safety net so a 429 can't look like a broken page.
  */
 async function openPage(page, url, attempt = 0) {
   await page.goto(url, { waitUntil: "networkidle" });
   const toasts = page.locator('[role="status"]');
   if (await toasts.count()) {
     const text = await toasts.first().innerText();
-    if (/failed to load/i.test(text) && attempt < 2) {
+    if (/too many attempts|failed to load/i.test(text) && attempt < 2) {
       console.log(`      (rate limited loading ${url} — waiting 61s)`);
       await dismissToasts(page);
-      await new Promise((r) => setTimeout(r, 61000));
+      await wait(61000);
       return openPage(page, url, attempt + 1);
     }
+  }
+}
+
+/**
+ * Sign in as the run's user, waiting out /auth/login's 5/min limit if it is
+ * already spent — the last step of this suite deliberately exhausts it, so a
+ * re-run inside the same minute starts throttled through no fault of the app.
+ */
+async function signIn(page, attempt = 0) {
+  await page.getByPlaceholder("you@example.com").fill(user.email);
+  await page.locator('input[type="password"]').fill(user.password);
+
+  // Watch for both outcomes from the moment of the click: an error toast is
+  // gone again after 3s, so waiting for the URL first and asking afterwards
+  // finds nothing to explain the failure.
+  const landed = page
+    .waitForURL(/\/dashboard/, { timeout: 15000 })
+    .then(() => "landed", () => "timeout");
+  const errored = page
+    .locator('[role="status"]')
+    .first()
+    .waitFor({ state: "visible", timeout: 15000 })
+    .then(() => "toast", () => "none");
+
+  await page.getByRole("button", { name: /sign in/i }).click();
+  const outcome = await Promise.race([landed, errored]);
+  if (outcome === "landed") return;
+
+  const msg = outcome === "toast" ? await toast(page) : "";
+  if (/too many attempts/i.test(msg) && attempt < 2) {
+    console.log("      (sign-in rate limited — waiting 61s)");
+    await dismissToasts(page);
+    await wait(61000);
+    await page.goto(`${WEB}/login`, { waitUntil: "networkidle" });
+    return signIn(page, attempt + 1);
+  }
+  // Not rate limited: let the URL wait report the real failure.
+  if (await landed === "timeout") {
+    throw new Error(`sign-in stayed on ${new URL(page.url()).pathname}${msg ? ` — toast: "${msg}"` : ""}`);
   }
 }
 
@@ -155,15 +194,11 @@ await step(page, "register a new account", async () => {
   return `toast: "${msg || "(none)"}"`;
 });
 await dismissToasts(page);
-await pace();
 
 await step(page, "sign in", async () => {
-  await page.getByPlaceholder("you@example.com").fill(user.email);
-  await page.locator('input[type="password"]').fill(user.password);
-  await page.getByRole("button", { name: /sign in/i }).click();
-  await page.waitForURL(/\/dashboard/, { timeout: 15000 });
+  await signIn(page);
   return "landed on /dashboard";
-});
+}, { expected: /Failed to load resource.*429/i });
 await dismissToasts(page);
 
 await step(page, "add a client with only a name", async () => {
@@ -177,7 +212,6 @@ await step(page, "add a client with only a name", async () => {
   return `toast: "${msg}" — row visible, no email sent`;
 });
 await dismissToasts(page);
-await pace();
 
 await step(page, "create a project for that client", async () => {
   await openPage(page, `${WEB}/projects`);
@@ -190,7 +224,6 @@ await step(page, "create a project for that client", async () => {
   return `toast: "${msg}" — no budget or dates sent`;
 });
 await dismissToasts(page);
-await pace();
 
 await step(page, "open the project page", async () => {
   await page.getByText(projectTitle).first().click();
@@ -210,7 +243,26 @@ await step(page, "add a task (no projectId in the body)", async () => {
   return `toast: "${msg}"`;
 });
 await dismissToasts(page);
-await pace();
+
+await step(page, "create 20 tasks in a row", async () => {
+  // Roadmap 3.2's own check. At 10 requests/min per route this failed around
+  // the 9th task with "Failed to save task"; the limit is now 120/min.
+  const started = Date.now();
+  for (let i = 1; i <= 20; i += 1) {
+    await page.getByRole("button", { name: /^Add Task$/ }).click();
+    await page.getByPlaceholder("Task name").fill(`Bulk task ${i}`);
+    await page.getByRole("button", { name: /^Add task$/ }).click();
+    const msg = await toast(page);
+    if (!/added/i.test(msg)) {
+      throw new Error(`task ${i} of 20 failed: "${msg || "(none)"}"`);
+    }
+    await dismissToasts(page);
+  }
+  // 20 here plus the one from the previous step.
+  await page.waitForSelector("text=Tasks (21)", { timeout: 10000 });
+  return `20 tasks in ${Math.round((Date.now() - started) / 1000)}s, all added, no 429`;
+});
+await dismissToasts(page);
 
 await step(page, "add an expense of 25.5 and check it reads $25.50", async () => {
   await page.getByRole("button", { name: /Expenses \(/ }).click();
@@ -227,7 +279,6 @@ await step(page, "add an expense of 25.5 and check it reads $25.50", async () =>
   return `toast: "${msg}" — displays $25.50`;
 });
 await dismissToasts(page);
-await pace();
 
 await step(page, "filter projects by a status tab", async () => {
   await openPage(page, `${WEB}/projects`);
@@ -259,8 +310,9 @@ await step(page, "create an invoice for the project", async () => {
   const msg = await toast(page);
   if (!/created/i.test(msg)) throw new Error(`unexpected toast: "${msg || "(none)"}"`);
   await dismissToasts(page);
-  const body = await page.locator("body").innerText();
-  if (!body.includes("$51.00")) throw new Error(`expected a total of $51.00, body had: ${body.replace(/\s+/g, " ").slice(0, 200)}`);
+  // The page refreshes its list after saving without awaiting it, so wait for
+  // the row rather than reading the body mid-refetch.
+  await page.waitForSelector("text=$51.00", { timeout: 10000 });
   return `toast: "${msg}" — total shows $51.00`;
 });
 
@@ -348,13 +400,9 @@ await step(page, "wrong password shows an error without reloading", async () => 
   return `toast: "${msg}" — still on /login, no reload`;
 }, { expected: /Failed to load resource.*401/i });
 await dismissToasts(page);
-await pace();
 
 await step(page, "sign in, then Sign out clears the cookie", async () => {
-  await page.getByPlaceholder("you@example.com").fill(user.email);
-  await page.locator('input[type="password"]').fill(user.password);
-  await page.getByRole("button", { name: /sign in/i }).click();
-  await page.waitForURL(/\/dashboard/, { timeout: 15000 });
+  await signIn(page);
   const signedIn = await tokenCookie(context);
   if (!signedIn?.value) throw new Error("no token cookie after signing in");
 
@@ -365,14 +413,55 @@ await step(page, "sign in, then Sign out clears the cookie", async () => {
   const after = await tokenCookie(context);
   if (after && after.value) throw new Error(`token cookie survived sign-out: "${after.value}"`);
   return "/dashboard -> Sign out -> /login, cookie gone, no bounce back";
-});
+}, { expected: /Failed to load resource.*429/i });
+
+await step(page, "the 6th sign-in attempt in a minute shows the rate-limit message", async () => {
+  // /auth/login keeps a strict 5/min per IP. Earlier steps signed in too, so
+  // let the window drain first — otherwise the 429 would land before the 6th.
+  console.log("      (waiting 61s for the /auth/login window to drain)");
+  await wait(61000);
+  await page.goto(`${WEB}/login`, { waitUntil: "networkidle" });
+
+  // Reload before each attempt: every API error toast shares one id (so the
+  // interceptor and the page can't stack two copies), which means a repeat of
+  // the same message updates the toast already on screen instead of adding a
+  // new one. A fresh page gives each attempt its own toast to read.
+  const attempt = async () => {
+    await page.goto(`${WEB}/login`, { waitUntil: "networkidle" });
+    await page.getByPlaceholder("you@example.com").fill(user.email);
+    await page.locator('input[type="password"]').fill("definitely-wrong");
+    await page.getByRole("button", { name: /sign in/i }).click();
+    return await toast(page);
+  };
+
+  for (let n = 1; n <= 5; n += 1) {
+    const msg = await attempt();
+    if (/too many attempts/i.test(msg)) {
+      throw new Error(`rate limited on attempt ${n}, before the 6th: "${msg}"`);
+    }
+    if (!/invalid/i.test(msg)) {
+      throw new Error(`attempt ${n} of 5: unexpected toast "${msg || "(none)"}"`);
+    }
+  }
+
+  const sixth = await attempt();
+  if (!/^Too many attempts\. Please wait a minute and try again\.$/.test(sixth)) {
+    throw new Error(`6th attempt said "${sixth || "(none)"}"`);
+  }
+  if (new URL(page.url()).pathname !== "/login") {
+    throw new Error(`navigated to ${new URL(page.url()).pathname}`);
+  }
+  return `5 x "Invalid credentials", then "${sixth}"`;
+}, { expected: /Failed to load resource.*(401|429)/i });
 
 await browser.close();
 
 const failed = results.filter((r) => !r.pass);
 console.log(`\n==== ${results.length - failed.length}/${results.length} steps passed ====`);
 console.log(`screenshots: ${SHOTS}`);
-const unexpected = consoleErrors.filter((e) => !/Failed to load resource.*401/i.test(e));
+const unexpected = consoleErrors.filter(
+  (e) => !/Failed to load resource.*(401|429)/i.test(e),
+);
 if (unexpected.length) {
   console.log(`\n${unexpected.length} unexpected console error(s):`);
   [...new Set(unexpected)].slice(0, 10).forEach((e) => console.log("  - " + e.slice(0, 200)));

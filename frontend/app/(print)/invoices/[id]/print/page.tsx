@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import api from "@/lib/axios";
-import toast from "react-hot-toast";
 import { formatMoney } from "@/lib/format";
+import { showApiError } from "@/lib/api-error";
 
 interface Invoice {
   id: string;
@@ -43,7 +43,7 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
     if (!id) return;
     api.get<Invoice>(`/invoices/${id}`)
       .then((res) => setInvoice(res.data))
-      .catch(() => toast.error("Failed to load invoice"))
+      .catch((err) => showApiError(err, "Failed to load invoice"))
       .finally(() => setLoading(false));
   }, [id]);
 

@@ -1,5 +1,6 @@
 import { NestFactory, Reflector } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
@@ -10,7 +11,12 @@ async function bootstrap() {
     );
   }
 
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // Behind a proxy every request arrives from the proxy's address, so the rate
+  // limiter would count all users as one IP. Trusting one hop makes req.ip the
+  // client's own X-Forwarded-For address.
+  app.set('trust proxy', 1);
 
   const origins = (process.env.CORS_ORIGIN ?? 'http://localhost:3000')
     .split(',')

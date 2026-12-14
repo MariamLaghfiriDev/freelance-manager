@@ -5,7 +5,8 @@ import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
 import { formatMoney } from "@/lib/format";
-import { stripEmpty, apiErrorMessage } from "@/lib/payload";
+import { stripEmpty } from "@/lib/payload";
+import { showApiError } from "@/lib/api-error";
 
 interface Project {
   id: string;
@@ -125,7 +126,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
         setTasks(t.data);
         setExpenses(e.data);
       })
-      .catch(() => toast.error("Failed to load project"))
+      .catch((err) => showApiError(err, "Failed to load project"))
       .finally(() => setLoading(false));
   }, [id]);
 
@@ -150,7 +151,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
         toast.success("Task added");
       }
       setShowTaskForm(false);
-    } catch (err) { toast.error(apiErrorMessage(err, "Failed to save task")); }
+    } catch (err) { showApiError(err, "Failed to save task"); }
     finally { setSavingTask(false); }
   }
 
@@ -161,7 +162,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
       await api.delete(`/projects/${id}/tasks/${taskId}`);
       setTasks((prev) => prev.filter((t) => t.id !== taskId));
       toast.success("Task deleted");
-    } catch { toast.error("Failed to delete task"); }
+    } catch (err) { showApiError(err, "Failed to delete task"); }
     finally { setDeletingTaskId(null); }
   }
 
@@ -193,7 +194,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
         toast.success("Expense added");
       }
       setShowExpenseForm(false);
-    } catch (err) { toast.error(apiErrorMessage(err, "Failed to save expense")); }
+    } catch (err) { showApiError(err, "Failed to save expense"); }
     finally { setSavingExpense(false); }
   }
 
@@ -204,7 +205,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
       await api.delete(`/projects/${id}/expenses/${expId}`);
       setExpenses((prev) => prev.filter((ex) => ex.id !== expId));
       toast.success("Expense deleted");
-    } catch { toast.error("Failed to delete expense"); }
+    } catch (err) { showApiError(err, "Failed to delete expense"); }
     finally { setDeletingExpenseId(null); }
   }
 

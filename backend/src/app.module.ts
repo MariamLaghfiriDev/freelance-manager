@@ -36,8 +36,12 @@ import { AppService } from './app.service';
       }),
       inject: [ConfigService],
     }),
+    // One generous global limit (per IP, per route) that normal use never
+    // reaches -- 10/min made saving a few rows in a row fail with 429. The
+    // guard stays global so @Throttle can still tighten single routes:
+    // /auth/login and /auth/register keep 5/min against password guessing.
     ThrottlerModule.forRoot({
-      throttlers: [{ ttl: 60000, limit: 10 }],
+      throttlers: [{ ttl: 60000, limit: 120 }],
     }),
     AuthModule,
     UsersModule,

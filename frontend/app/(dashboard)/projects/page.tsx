@@ -5,7 +5,8 @@ import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
 import { formatMoney } from "@/lib/format";
-import { stripEmpty, apiErrorMessage } from "@/lib/payload";
+import { stripEmpty } from "@/lib/payload";
+import { showApiError } from "@/lib/api-error";
 
 interface Client { id: string; fullName: string; }
 interface Project {
@@ -112,8 +113,8 @@ export default function ProjectsPage() {
       setPage(projRes.data.page);
       setTotalPages(projRes.data.totalPages);
       setClients(clientRes.data.data);
-    } catch {
-      toast.error("Failed to load projects");
+    } catch (err) {
+      showApiError(err, "Failed to load projects");
     } finally {
       setLoading(false);
     }
@@ -174,7 +175,7 @@ export default function ProjectsPage() {
       setShowForm(false);
       load(page, filter);
     } catch (err) {
-      toast.error(apiErrorMessage(err, "Failed to save project"));
+      showApiError(err, "Failed to save project");
     } finally {
       setSaving(false);
     }
@@ -186,8 +187,8 @@ export default function ProjectsPage() {
       await api.delete(`/projects/${id}`);
       toast.success("Project deleted");
       load(page, filter);
-    } catch {
-      toast.error("Failed to delete project");
+    } catch (err) {
+      showApiError(err, "Failed to delete project");
     } finally {
       setDeletingId(null);
     }

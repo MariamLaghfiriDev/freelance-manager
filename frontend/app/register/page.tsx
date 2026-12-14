@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import toast from "react-hot-toast";
-import { apiErrorMessage } from "@/lib/payload";
+import { showApiError } from "@/lib/api-error";
 
 export default function RegisterPage() {
   const { register } = useAuth();
@@ -24,10 +24,9 @@ export default function RegisterPage() {
       router.push("/login");
     } catch (err) {
       // The API says what is actually wrong, e.g. "password must be longer
-      // than or equal to 8 characters" or that the email is taken.
-      toast.error(
-        apiErrorMessage(err, "Registration failed. Email may already be in use."),
-      );
+      // than or equal to 8 characters" or "Email already exists" — guessing
+      // at a taken email was wrong whenever the API was simply unreachable.
+      showApiError(err, "Could not create the account. Please try again.");
     } finally {
       setLoading(false);
     }
