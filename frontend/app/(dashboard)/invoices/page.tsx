@@ -37,8 +37,8 @@ const EMPTY_ITEM: InvoiceItem = { description: "", quantity: 1, unitPrice: 0 };
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/30 p-4 sm:items-center">
+      <div className="my-auto max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-xl">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 sticky top-0 bg-white rounded-t-2xl z-10">
           <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors">
@@ -186,7 +186,7 @@ export default function InvoicesPage() {
   return (
     <div className="max-w-5xl space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-gray-900">Invoices</h1>
           <p className="text-sm text-gray-400 mt-0.5">{total} {filter === "all" ? "total" : STATUS_LABELS[filter].toLowerCase()}</p>
@@ -200,7 +200,7 @@ export default function InvoicesPage() {
       </div>
 
       {/* Filter tabs */}
-      <div className="flex gap-1 bg-gray-100 p-1 rounded-lg w-fit">
+      <div className="flex max-w-full gap-1 overflow-x-auto bg-gray-100 p-1 rounded-lg w-fit">
         {STATUSES.map((s) => (
           <button key={s} onClick={() => changeFilter(s)}
             className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${filter === s ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-700"}`}>
@@ -221,7 +221,8 @@ export default function InvoicesPage() {
             {filter === "all" && <button onClick={openAdd} className="mt-2 text-sm text-[#c8a97e] hover:underline">Create your first invoice</button>}
           </div>
         ) : (
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[44rem] text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50/60">
                 <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Invoice</th>
@@ -262,6 +263,7 @@ export default function InvoicesPage() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 
@@ -329,15 +331,15 @@ export default function InvoicesPage() {
             {/* Items */}
             <div className="space-y-2">
               <label className="block text-[13px] font-medium text-gray-600">Line items</label>
-              <div className="border border-gray-200 rounded-lg overflow-hidden">
-                <div className="grid grid-cols-12 gap-0 bg-gray-50 px-3 py-2 border-b border-gray-100 text-xs font-medium text-gray-400 uppercase tracking-wide">
+              <div className="overflow-x-auto rounded-lg border border-gray-200">
+                <div className="grid min-w-[26rem] grid-cols-12 gap-0 bg-gray-50 px-3 py-2 border-b border-gray-100 text-xs font-medium text-gray-400 uppercase tracking-wide">
                   <span className="col-span-6">Description</span>
                   <span className="col-span-2 text-center">Qty</span>
                   <span className="col-span-3 text-right">Unit price</span>
                   <span className="col-span-1" />
                 </div>
                 {items.map((item, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-0 items-center border-b border-gray-50 last:border-0">
+                  <div key={idx} className="grid min-w-[26rem] grid-cols-12 gap-0 items-center border-b border-gray-50 last:border-0">
                     <div className="col-span-6 border-r border-gray-100">
                       <input value={item.description} onChange={(e) => updateItem(idx, "description", e.target.value)}
                         placeholder="Service description" required

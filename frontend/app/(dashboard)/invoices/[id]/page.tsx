@@ -55,7 +55,7 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
   return (
     <div className="max-w-3xl space-y-4">
       {/* Toolbar — hidden on print */}
-      <div className="flex items-center justify-between print:hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <Link href="/invoices" className="inline-flex items-center gap-1.5 text-sm text-gray-400 hover:text-gray-600 transition-colors">
           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
@@ -75,10 +75,10 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
       </div>
 
       {/* Invoice card */}
-      <div id="invoice-print" className="bg-white border border-gray-100 rounded-2xl shadow-sm p-8 space-y-8">
+      <div id="invoice-print" className="bg-white border border-gray-100 rounded-2xl shadow-sm p-5 sm:p-8 space-y-8">
 
         {/* Top: number + status */}
-        <div className="flex items-start justify-between">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2.5 mb-1">
               <div className="w-7 h-7 rounded-lg bg-[#c8a97e] flex items-center justify-center">
@@ -96,7 +96,7 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
         </div>
 
         {/* Client + meta */}
-        <div className="grid grid-cols-2 gap-8">
+        <div className="grid gap-6 sm:grid-cols-2 sm:gap-8">
           <div>
             <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-2">Bill to</p>
             <p className="font-semibold text-gray-900">{invoice.client?.fullName ?? "—"}</p>
@@ -123,8 +123,8 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
         </div>
 
         {/* Items table */}
-        <div className="border border-gray-100 rounded-xl overflow-hidden">
-          <table className="w-full text-sm">
+        <div className="overflow-x-auto rounded-xl border border-gray-100">
+          <table className="w-full min-w-[34rem] text-sm">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-100">
                 <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Description</th>

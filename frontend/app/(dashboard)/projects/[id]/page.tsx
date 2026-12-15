@@ -54,8 +54,8 @@ const PROJECT_STATUS_LABELS: Record<string, string> = {
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/30 p-4 sm:items-center">
+      <div className="my-auto max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white shadow-xl">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors">
@@ -231,7 +231,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
 
       {/* Project header */}
       <div className="bg-white border border-gray-100 rounded-xl shadow-sm px-6 py-5">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-lg font-semibold text-gray-900">{project.title}</h1>
@@ -250,7 +250,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
           )}
         </div>
         {(project.startDate || project.endDate) && (
-          <div className="flex gap-6 mt-4 pt-4 border-t border-gray-50 text-xs text-gray-400">
+          <div className="flex flex-wrap gap-x-6 gap-y-1 mt-4 pt-4 border-t border-gray-50 text-xs text-gray-400">
             {project.startDate && <span>Start: <span className="text-gray-600">{new Date(project.startDate).toLocaleDateString()}</span></span>}
             {project.endDate && <span>End: <span className="text-gray-600">{new Date(project.endDate).toLocaleDateString()}</span></span>}
           </div>
@@ -258,8 +258,8 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center justify-between">
-        <div className="flex gap-1 bg-gray-100 p-1 rounded-lg w-fit">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex max-w-full gap-1 overflow-x-auto bg-gray-100 p-1 rounded-lg w-fit">
           {(["tasks", "expenses"] as const).map((t) => (
             <button
               key={t}
@@ -290,7 +290,8 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
               <button onClick={openAddTask} className="mt-2 text-sm text-[#c8a97e] hover:underline">Add first task</button>
             </div>
           ) : (
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[34rem] text-sm">
               <thead>
                 <tr className="border-b border-gray-100 bg-gray-50/60">
                   <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Task</th>
@@ -326,6 +327,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </div>
       )}
@@ -346,7 +348,8 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
                 <button onClick={openAddExpense} className="mt-2 text-sm text-[#c8a97e] hover:underline">Log first expense</button>
               </div>
             ) : (
-              <table className="w-full text-sm">
+              <div className="overflow-x-auto">
+              <table className="w-full min-w-[34rem] text-sm">
                 <thead>
                   <tr className="border-b border-gray-100 bg-gray-50/60">
                     <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Description</th>
@@ -375,6 +378,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </div>
         </div>
@@ -413,7 +417,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
         <Modal title={editingExpense ? "Edit Expense" : "Log Expense"} onClose={() => setShowExpenseForm(false)}>
           <form onSubmit={handleExpenseSubmit} className="space-y-4">
             <Field label="Description" value={expenseForm.description} onChange={(v) => setExpenseForm((p) => ({ ...p, description: v }))} required placeholder="Software license" />
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Amount ($)" value={expenseForm.amount} onChange={(v) => setExpenseForm((p) => ({ ...p, amount: v }))} type="number" required placeholder="0" />
               <Field label="Date" value={expenseForm.date} onChange={(v) => setExpenseForm((p) => ({ ...p, date: v }))} type="date" required />
             </div>

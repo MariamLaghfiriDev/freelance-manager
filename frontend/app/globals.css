@@ -103,10 +103,10 @@ body {
   }
 }
 
-/* Kept from main: print view for invoices. */
+/* Kept from main: print view for invoices. The app shell (top bar, phone tab
+   bar) carries print:hidden, so only the page itself goes on paper. */
 @media print {
   body { background: white; }
   .print\:hidden { display: none !important; }
-  aside { display: none !important; }
   main { padding: 0 !important; }
 }

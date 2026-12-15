@@ -32,6 +32,9 @@ const stamp = Date.now();
 const user = { name: "Flow Check", email: `flow${stamp}@example.com`, password: "flowpass1" };
 const clientName = `Name Only ${stamp}`;
 const projectTitle = `Flow Project ${stamp}`;
+/** Filled in by the desktop steps, revisited by the phone steps. */
+let projectPath = null;
+let invoicePath = null;
 
 const results = [];
 const consoleErrors = [];
@@ -229,7 +232,8 @@ await step(page, "open the project page", async () => {
   await page.getByText(projectTitle).first().click();
   await page.waitForURL(/\/projects\/[0-9a-f-]{36}/, { timeout: 15000 });
   await page.waitForSelector("text=Tasks (", { timeout: 10000 });
-  return `url: ${new URL(page.url()).pathname}`;
+  projectPath = new URL(page.url()).pathname;
+  return `url: ${projectPath}`;
 });
 await dismissToasts(page);
 
@@ -313,8 +317,135 @@ await step(page, "create an invoice for the project", async () => {
   // The page refreshes its list after saving without awaiting it, so wait for
   // the row rather than reading the body mid-refetch.
   await page.waitForSelector("text=$51.00", { timeout: 10000 });
+  invoicePath = await page
+    .locator('a[href^="/invoices/"]')
+    .first()
+    .getAttribute("href");
   return `toast: "${msg}" — total shows $51.00`;
 });
+
+// ------------------------------------------------------------ 3.4 and 4.2
+// Phones: nothing may scroll sideways at 390px, and the tab bar replaces the
+// navigation that the top bar carries from `md` up.
+
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1440, height: 900 };
+
+/**
+ * Next's dev-only route indicator lives in a <nextjs-portal> that covers a
+ * corner of the viewport and swallows clicks meant for whatever is underneath
+ * (on a phone viewport, a tab). next.config.ts moves it out of the tab bar,
+ * but a production build has no portal at all, so drop it either way rather
+ * than letting a dev-server artifact decide whether the app works.
+ */
+async function hideDevOverlay(page) {
+  await page
+    .evaluate(() => {
+      document.querySelectorAll("nextjs-portal").forEach((n) => n.remove());
+    })
+    .catch(() => {});
+}
+
+/** The tab bar is the only `nav` the phone layout leaves visible. */
+const bottomTabs = (p) => p.locator('nav[aria-label="App"]:visible');
+
+await step(page, "phones: every signed-in page fits 390px", async () => {
+  await page.setViewportSize(PHONE);
+  const pages = [
+    ["dashboard", `${WEB}/dashboard`],
+    ["clients", `${WEB}/clients`],
+    ["projects", `${WEB}/projects`],
+    ["project", `${WEB}${projectPath}`],
+    ["invoices", `${WEB}/invoices`],
+    ["invoice", `${WEB}${invoicePath}`],
+  ];
+
+  const widths = [];
+  for (const [name, url] of pages) {
+    await openPage(page, url);
+    await dismissToasts(page);
+    await hideDevOverlay(page);
+    await page.screenshot({
+      path: join(SHOTS, `mobile-${name}.png`),
+      fullPage: true,
+    });
+    const width = await page.evaluate(
+      () => document.documentElement.scrollWidth,
+    );
+    if (width > PHONE.width) {
+      throw new Error(`${name}: scrollWidth ${width}px wider than 390px`);
+    }
+    widths.push(`${name} ${width}`);
+  }
+  return widths.join(", ") + " (all <= 390)";
+});
+await dismissToasts(page);
+
+await step(page, "phones: the bottom tabs are visible, big enough and work", async () => {
+  await openPage(page, `${WEB}${projectPath}`);
+  await dismissToasts(page);
+  await hideDevOverlay(page);
+
+  const tabs = bottomTabs(page).locator("a");
+  const count = await tabs.count();
+  if (count !== 4) throw new Error(`${count} tabs visible, expected 4`);
+
+  // Touch targets, and content that the fixed bar must not cover.
+  const sizes = [];
+  for (let i = 0; i < count; i += 1) {
+    const box = await tabs.nth(i).boundingBox();
+    if (!box || box.height < 44) {
+      throw new Error(`tab ${i + 1} is ${box ? Math.round(box.height) : 0}px tall, needs 44`);
+    }
+    sizes.push(Math.round(box.height));
+  }
+  const clearance = await page.evaluate(() => {
+    const main = document.querySelector("main");
+    const nav = [...document.querySelectorAll('nav[aria-label="App"]')].find(
+      (n) => n.getBoundingClientRect().height > 0,
+    );
+    return {
+      padding: parseFloat(getComputedStyle(main).paddingBottom),
+      barHeight: nav.getBoundingClientRect().height,
+    };
+  });
+  if (clearance.padding < clearance.barHeight) {
+    throw new Error(
+      `the page leaves ${Math.round(clearance.padding)}px under a ${Math.round(clearance.barHeight)}px tab bar`,
+    );
+  }
+
+  // The project page sits under Projects, and the tabs navigate.
+  const current = await bottomTabs(page)
+    .locator('a[aria-current="page"]')
+    .innerText();
+  if (current.trim() !== "Projects") {
+    throw new Error(`the marked tab is "${current.trim()}", not "Projects"`);
+  }
+  // Tap by href, and say where we ended up if the tab never becomes
+  // clickable — a bare "click timed out" hides the usual cause, which is the
+  // page having navigated away (a 401 redirect) so there is no tab bar left.
+  const tap = async (href, expected) => {
+    await hideDevOverlay(page);
+    const tab = bottomTabs(page).locator(`a[href="${href}"]`);
+    try {
+      await tab.click({ timeout: 10000 });
+      await page.waitForURL(expected, { timeout: 10000 });
+    } catch (err) {
+      const where = new URL(page.url()).pathname;
+      const bars = await page.locator('nav[aria-label="App"]').count();
+      throw new Error(
+        `tapping ${href} failed on ${where} (${bars} nav(s) in the DOM): ${String(err.message ?? err).split("\n")[0]}`,
+      );
+    }
+  };
+  await tap("/clients", /\/clients/);
+  await tap("/dashboard", /\/dashboard/);
+
+  return `4 tabs ${sizes.join("/")}px tall, ${Math.round(clearance.padding)}px clear of a ${Math.round(clearance.barHeight)}px bar, Projects marked, tabs navigate`;
+});
+await dismissToasts(page);
+await page.setViewportSize(DESKTOP);
 
 // ---------------------------------------------------------------- 3.1
 // Expired sign-in must not bounce between /login and /dashboard.
