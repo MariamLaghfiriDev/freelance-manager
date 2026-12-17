@@ -96,6 +96,10 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
   const [tab, setTab] = useState<"tasks" | "expenses">("tasks");
   const [loading, setLoading] = useState(true);
 
+  // Status control + the warning shown when tasks are still open
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [confirmComplete, setConfirmComplete] = useState(false);
+
   // Task form
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
@@ -129,6 +133,34 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
       .catch((err) => showApiError(err, "Failed to load project"))
       .finally(() => setLoading(false));
   }, [id]);
+
+  // Status
+  const openTasks = tasks.filter((t) => t.status !== "done").length;
+
+  async function saveStatus(status: string) {
+    if (!id) return;
+    setSavingStatus(true);
+    try {
+      const res = await api.patch<Project>(`/projects/${id}`, { status });
+      setProject(res.data);
+      setConfirmComplete(false);
+      toast.success(
+        status === "completed"
+          ? "Project marked as completed"
+          : `Project set to ${PROJECT_STATUS_LABELS[status].toLowerCase()}`,
+      );
+    } catch (err) {
+      showApiError(err, "Failed to change the status");
+    } finally {
+      setSavingStatus(false);
+    }
+  }
+
+  /** Completing a project with unfinished tasks is worth a second look. */
+  function requestComplete() {
+    if (openTasks > 0) setConfirmComplete(true);
+    else saveStatus("completed");
+  }
 
   // Tasks
   function openAddTask() { setEditingTask(null); setTaskForm({ title: "", description: "", status: "todo", dueDate: "" }); setShowTaskForm(true); }
@@ -243,10 +275,47 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
             {project.description && <p className="text-sm text-gray-500 mt-2">{project.description}</p>}
           </div>
           {project.budget && (
-            <div className="text-right shrink-0">
+            <div className="shrink-0 sm:text-right">
               <p className="text-xs text-gray-400">Budget</p>
               <p className="text-lg font-semibold text-[#c8a97e]">{formatMoney(project.budget)}</p>
             </div>
+          )}
+        </div>
+
+        {/* Status: change it here instead of going back to the Edit form. */}
+        <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-gray-50 pt-4">
+          <div className="space-y-1.5">
+            <label htmlFor="project-status" className="block text-[13px] font-medium text-gray-600">
+              Status
+            </label>
+            <select
+              id="project-status"
+              value={project.status}
+              disabled={savingStatus}
+              onChange={(e) => saveStatus(e.target.value)}
+              className="h-11 rounded-[9px] border border-rule bg-paper px-3 text-sm text-ink outline-none focus:border-ink disabled:opacity-60"
+            >
+              {Object.entries(PROJECT_STATUS_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </div>
+
+          {project.status !== "completed" && (
+            <button
+              type="button"
+              onClick={requestComplete}
+              disabled={savingStatus}
+              className="h-11 rounded-[9px] bg-paid px-4 text-sm font-semibold text-paper transition-opacity hover:opacity-90 disabled:opacity-60"
+            >
+              {savingStatus ? "Saving…" : "Mark project as completed"}
+            </button>
+          )}
+
+          {openTasks > 0 && (
+            <p className="text-xs text-ink-soft">
+              {openTasks} {openTasks === 1 ? "task is" : "tasks are"} still open
+            </p>
           )}
         </div>
         {(project.startDate || project.endDate) && (
@@ -382,6 +451,35 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
             )}
           </div>
         </div>
+      )}
+
+      {/* Completing with unfinished tasks */}
+      {confirmComplete && (
+        <Modal title="Mark project as completed?" onClose={() => setConfirmComplete(false)}>
+          <p className="text-sm text-gray-600">
+            {openTasks === 1
+              ? "1 task on this project is not done yet."
+              : `${openTasks} tasks on this project are not done yet.`}{" "}
+            Completing the project leaves them as they are.
+          </p>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmComplete(false)}
+              className="h-11 rounded-[9px] border border-rule bg-paper px-4 text-sm font-semibold text-ink-soft transition-colors hover:text-ink"
+            >
+              Keep working on it
+            </button>
+            <button
+              type="button"
+              onClick={() => saveStatus("completed")}
+              disabled={savingStatus}
+              className="h-11 rounded-[9px] bg-paid px-4 text-sm font-semibold text-paper transition-opacity hover:opacity-90 disabled:opacity-60"
+            >
+              {savingStatus ? "Saving…" : "Complete it anyway"}
+            </button>
+          </div>
+        </Modal>
       )}
 
       {/* Task Modal */}

@@ -324,6 +324,63 @@ await step(page, "create an invoice for the project", async () => {
   return `toast: "${msg}" — total shows $51.00`;
 });
 
+// ---------------------------------------------------------------- 3.5
+// A project can be finished from its own page, and completing one with
+// unfinished tasks says so first.
+
+await step(page, "set the status, then complete the project from its own page", async () => {
+  await openPage(page, `${WEB}${projectPath}`);
+  await dismissToasts(page);
+
+  // The plain status control: no warning, it just saves.
+  await page.locator("#project-status").selectOption("in_progress");
+  let msg = await toast(page);
+  if (!/in progress/i.test(msg)) {
+    throw new Error(`setting In Progress said: "${msg || "(none)"}"`);
+  }
+  await dismissToasts(page);
+
+  // 21 tasks are still open, so completing must warn before it saves.
+  await page.getByRole("button", { name: /^Mark project as completed$/ }).click();
+  const warning = page.getByText(/tasks on this project are not done yet/i);
+  await warning.waitFor({ state: "visible", timeout: 5000 });
+  const warningText = (await warning.innerText()).replace(/\s+/g, " ").trim();
+  if (!/\b21 tasks\b/.test(warningText)) {
+    throw new Error(`the warning did not count the open tasks: "${warningText}"`);
+  }
+
+  // Backing out must leave the project alone.
+  await page.getByRole("button", { name: /^Keep working on it$/ }).click();
+  await warning.waitFor({ state: "hidden", timeout: 5000 });
+  if ((await page.locator("#project-status").inputValue()) !== "in_progress") {
+    throw new Error("backing out of the warning changed the status anyway");
+  }
+
+  await page.getByRole("button", { name: /^Mark project as completed$/ }).click();
+  await page.getByRole("button", { name: /^Complete it anyway$/ }).click();
+  msg = await toast(page);
+  if (!/marked as completed/i.test(msg)) {
+    throw new Error(`completing said: "${msg || "(none)"}"`);
+  }
+  await dismissToasts(page);
+
+  if ((await page.locator("#project-status").inputValue()) !== "completed") {
+    throw new Error("the status control did not settle on Completed");
+  }
+  if (await page.getByRole("button", { name: /^Mark project as completed$/ }).count()) {
+    throw new Error("the complete button is still offered on a completed project");
+  }
+
+  // And it survives a reload, so the change really reached the API.
+  await openPage(page, `${WEB}${projectPath}`);
+  await dismissToasts(page);
+  if ((await page.locator("#project-status").inputValue()) !== "completed") {
+    throw new Error("after a reload the project was not completed");
+  }
+  return `warned about 21 open tasks, "Keep working on it" kept In Progress, "Complete it anyway" stuck after a reload`;
+});
+await dismissToasts(page);
+
 // ------------------------------------------------------------ 3.4 and 4.2
 // Phones: nothing may scroll sideways at 390px, and the tab bar replaces the
 // navigation that the top bar carries from `md` up.
