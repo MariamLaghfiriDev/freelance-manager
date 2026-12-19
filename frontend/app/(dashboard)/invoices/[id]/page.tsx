@@ -5,7 +5,8 @@ import Link from "next/link";
 import toast from "react-hot-toast";
 import api from "@/lib/axios";
 import { formatMoney } from "@/lib/format";
-import { showApiError } from "@/lib/api-error";
+import { isNotFound, showApiError } from "@/lib/api-error";
+import { NotFoundPanel } from "@/components/not-found-panel";
 
 interface Invoice {
   id: string;
@@ -44,6 +45,7 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
   const [id, setId] = useState<string | null>(null);
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [loading, setLoading] = useState(true);
+  const [missing, setMissing] = useState(false);
   const [savingStatus, setSavingStatus] = useState(false);
 
   /** PATCH the status and keep the response, so the page never reloads. */
@@ -67,7 +69,11 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
     if (!id) return;
     api.get<Invoice>(`/invoices/${id}`)
       .then((res) => setInvoice(res.data))
-      .catch((err) => showApiError(err, "Failed to load invoice"))
+      .catch((err) => {
+        // A deleted invoice is not an error to toast over an empty page.
+        if (isNotFound(err)) setMissing(true);
+        else showApiError(err, "Failed to load invoice");
+      })
       .finally(() => setLoading(false));
   }, [id]);
 
@@ -77,7 +83,9 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
     </div>
   );
 
-  if (!invoice) return <p className="text-sm text-gray-400">Invoice not found.</p>;
+  if (missing || !invoice) {
+    return <NotFoundPanel item="invoice" backHref="/invoices" backLabel="Back to invoices" />;
+  }
 
   const next = NEXT_STATUS[invoice.status];
 

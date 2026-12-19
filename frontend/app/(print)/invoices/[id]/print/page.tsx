@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import api from "@/lib/axios";
 import { formatMoney } from "@/lib/format";
 import { showApiError } from "@/lib/api-error";
@@ -59,8 +60,9 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
   );
 
   if (!invoice) return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", color: "#9ca3af", fontSize: 14 }}>
-      Invoice not found.
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, height: "100vh", color: "#4a5478", fontSize: 14 }}>
+      <p>This invoice doesn&apos;t exist or was deleted.</p>
+      <Link href="/invoices" style={{ color: "#1b2550", fontWeight: 600 }}>Back to invoices</Link>
     </div>
   );
 

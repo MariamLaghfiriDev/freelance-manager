@@ -6,7 +6,8 @@ import api from "@/lib/axios";
 import toast from "react-hot-toast";
 import { CURRENCY, formatMoney } from "@/lib/format";
 import { stripEmpty } from "@/lib/payload";
-import { showApiError } from "@/lib/api-error";
+import { isNotFound, showApiError } from "@/lib/api-error";
+import { NotFoundPanel } from "@/components/not-found-panel";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field, SelectField, TextareaField } from "@/components/form-fields";
 
@@ -79,6 +80,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [tab, setTab] = useState<"tasks" | "expenses">("tasks");
   const [loading, setLoading] = useState(true);
+  const [missing, setMissing] = useState(false);
 
   // Status control + the warning shown when tasks are still open
   const [savingStatus, setSavingStatus] = useState(false);
@@ -116,7 +118,11 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
         setTasks(t.data);
         setExpenses(e.data);
       })
-      .catch((err) => showApiError(err, "Failed to load project"))
+      .catch((err) => {
+        // A deleted project is not an error to toast over an empty page.
+        if (isNotFound(err)) setMissing(true);
+        else showApiError(err, "Failed to load project");
+      })
       .finally(() => setLoading(false));
   }, [id]);
 
@@ -237,7 +243,9 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
     </div>
   );
 
-  if (!project) return <p className="text-sm text-gray-400">Project not found.</p>;
+  if (missing || !project) {
+    return <NotFoundPanel item="project" backHref="/projects" backLabel="Back to projects" />;
+  }
 
   return (
     <div className="max-w-4xl space-y-6">

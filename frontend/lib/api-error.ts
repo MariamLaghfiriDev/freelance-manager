@@ -36,9 +36,15 @@ export function apiErrorMessage(
   if (!err?.response && err?.code !== "ERR_CANCELED") return OFFLINE_MESSAGE;
 
   const message = err?.response?.data?.message;
-  if (Array.isArray(message) && message.length > 0) return message.join(", ");
+  // A 400 from Nest is one line per broken rule; commas run them together.
+  if (Array.isArray(message) && message.length > 0) return message.join("\n");
   if (typeof message === "string" && message) return message;
   return fallback;
+}
+
+/** True when the API answered "no such record", which pages handle themselves. */
+export function isNotFound(error: unknown): boolean {
+  return (error as AxiosError | undefined)?.response?.status === 404;
 }
 
 /** Show that message as a toast, replacing any API error already on screen. */

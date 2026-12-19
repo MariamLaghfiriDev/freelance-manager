@@ -775,6 +775,44 @@ await step(page, "every page shows MAD and no dollar sign", async () => {
 });
 await dismissToasts(page);
 
+// ---------------------------------------------------------------- 3.11
+// A record that isn't there gets a page saying so, with a way back — not an
+// error toast over an empty screen.
+
+await step(page, "a deleted project or invoice shows a not-found page", async () => {
+  const gone = "00000000-0000-4000-8000-000000000000";
+  const seen = [];
+
+  for (const [item, path, backLabel, list] of [
+    ["project", `/projects/${gone}`, "Back to projects", "/projects"],
+    ["invoice", `/invoices/${gone}`, "Back to invoices", "/invoices"],
+  ]) {
+    await openPage(page, `${WEB}${path}`);
+    await hideDevOverlay(page);
+
+    const heading = page.getByText(
+      new RegExp(`This ${item} doesn.t exist or was deleted`, "i"),
+    );
+    await heading.waitFor({ state: "visible", timeout: 10000 });
+
+    // The page says it, so a toast saying it again would be noise.
+    const toasts = await page.locator('[role="status"]').count();
+    if (toasts) {
+      const text = await page.locator('[role="status"]').first().innerText();
+      throw new Error(`the ${item} 404 page also toasted: "${text.trim()}"`);
+    }
+
+    // And the way back actually goes back.
+    await page.getByRole("link", { name: backLabel }).click();
+    await page.waitForURL(new RegExp(`${list}$`), { timeout: 10000 });
+    seen.push(item);
+    await dismissToasts(page);
+  }
+
+  return `${seen.join(" and ")} 404s show the message and the link back, no toast`;
+}, { expected: /Failed to load resource.*404/i });
+await dismissToasts(page);
+
 // ------------------------------------------------------------ 3.4 and 4.2
 // Phones: nothing may scroll sideways at 390px, and the tab bar replaces the
 // navigation that the top bar carries from `md` up.
@@ -1042,7 +1080,7 @@ const failed = results.filter((r) => !r.pass);
 console.log(`\n==== ${results.length - failed.length}/${results.length} steps passed ====`);
 console.log(`screenshots: ${SHOTS}`);
 const unexpected = consoleErrors.filter(
-  (e) => !/Failed to load resource.*(401|429)/i.test(e),
+  (e) => !/Failed to load resource.*(401|404|429)/i.test(e),
 );
 if (unexpected.length) {
   console.log(`\n${unexpected.length} unexpected console error(s):`);

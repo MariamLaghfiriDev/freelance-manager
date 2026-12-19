@@ -31,6 +31,9 @@ export default function RootLayout({
               style: {
                 borderRadius: "8px",
                 fontSize: "14px",
+                maxWidth: "26rem",
+                // A 400 lists one rule per line; without this they collapse.
+                whiteSpace: "pre-line",
               },
             }}
           />
