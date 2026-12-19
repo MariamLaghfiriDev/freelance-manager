@@ -324,6 +324,90 @@ await step(page, "create an invoice for the project", async () => {
   return `toast: "${msg}" — total shows $51.00`;
 });
 
+// ---------------------------------------------------------------- 3.6
+// An invoice can be moved draft -> sent -> paid from its own page, and the
+// money lands on the dashboard.
+
+/**
+ * The money on the dashboard's paid-invoice card, as a number.
+ *
+ * The card is labelled "Revenue" today; the design canvas calls it "Earned
+ * this year" and step 4.3 renames it, so match either and don't make this
+ * step fail over a word.
+ */
+async function earnedTotal(page) {
+  await openPage(page, `${WEB}/dashboard`);
+  await dismissToasts(page);
+  const card = page
+    .locator("div")
+    .filter({ has: page.getByText(/^(Revenue|Earned.*)$/i) })
+    .last();
+  const text = await card.innerText();
+  const amount = text.match(/\$([\d,]+\.\d{2})/);
+  if (!amount) throw new Error(`no amount on the paid-invoice card: "${text.replace(/\s+/g, " ")}"`);
+  return parseFloat(amount[1].replace(/,/g, ""));
+}
+
+await step(page, "mark an invoice as sent, then paid, and see it on the dashboard", async () => {
+  const before = await earnedTotal(page);
+
+  // A second invoice of its own, so the amount added is known exactly.
+  await openPage(page, `${WEB}/invoices`);
+  await page.getByRole("button", { name: /^New Invoice$/ }).click();
+  const selects = page.locator("select");
+  await selects.nth(0).selectOption({ label: clientName });
+  await page.locator('input[type="date"]').first().fill("2026-12-31");
+  await page.getByPlaceholder("Service description").first().fill("Consulting");
+  const numbers = page.locator('input[type="number"]');
+  await numbers.nth(0).fill("3");
+  await numbers.nth(1).fill("40");
+  await page.getByRole("button", { name: /^Create invoice$/ }).click();
+  if (!/created/i.test(await toast(page))) throw new Error("the draft invoice was not created");
+  await dismissToasts(page);
+
+  // Open it: a draft offers "Mark as sent" and nothing else.
+  await page.waitForSelector("text=$120.00", { timeout: 10000 });
+  const row = page.locator("tr", { hasText: "$120.00" }).first();
+  await row.locator('a[href^="/invoices/"]').first().click();
+  await page.waitForURL(/\/invoices\/[0-9a-f-]{36}$/, { timeout: 10000 });
+  const draftPath = new URL(page.url()).pathname;
+  if (await page.getByRole("button", { name: /^Mark as paid$/ }).count()) {
+    throw new Error("a draft invoice offers 'Mark as paid'");
+  }
+
+  await page.getByRole("button", { name: /^Mark as sent$/ }).click();
+  let msg = await toast(page);
+  if (!/invoice marked as sent/i.test(msg)) throw new Error(`sent said: "${msg || "(none)"}"`);
+  await dismissToasts(page);
+  // No reload: the page itself must now offer the next move.
+  await page.getByRole("button", { name: /^Mark as paid$/ }).waitFor({ timeout: 5000 });
+
+  await page.getByRole("button", { name: /^Mark as paid$/ }).click();
+  msg = await toast(page);
+  if (!/invoice marked as paid/i.test(msg)) throw new Error(`paid said: "${msg || "(none)"}"`);
+  await dismissToasts(page);
+
+  // A paid invoice offers no status button, just the badge.
+  const buttons = await page.getByRole("button", { name: /^Mark as (sent|paid)$/ }).count();
+  if (buttons) throw new Error("a paid invoice still offers a status button");
+  await page.locator("text=Paid").first().waitFor({ timeout: 5000 });
+
+  // It stuck on the server, not only in React state.
+  await openPage(page, `${WEB}${draftPath}`);
+  await dismissToasts(page);
+  if (await page.getByRole("button", { name: /^Mark as (sent|paid)$/ }).count()) {
+    throw new Error("after a reload the invoice was not paid");
+  }
+
+  const after = await earnedTotal(page);
+  const added = Math.round((after - before) * 100) / 100;
+  if (added !== 120) {
+    throw new Error(`the paid total went from ${before} to ${after} (+${added}), expected +120`);
+  }
+  return `draft -> sent -> paid, badge only when paid, dashboard ${before} -> ${after} (+120.00)`;
+});
+await dismissToasts(page);
+
 // ---------------------------------------------------------------- 3.5
 // A project can be finished from its own page, and completing one with
 // unfinished tasks says so first.

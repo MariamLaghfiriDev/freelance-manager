@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import toast from "react-hot-toast";
 import api from "@/lib/axios";
 import { formatMoney } from "@/lib/format";
 import { showApiError } from "@/lib/api-error";
@@ -27,12 +28,38 @@ const STATUS_COLORS: Record<string, string> = {
 };
 const STATUS_LABELS: Record<string, string> = { draft: "Draft", sent: "Sent", paid: "Paid", overdue: "Overdue" };
 
+/**
+ * The one move each status can make, so an invoice can be moved along without
+ * opening the Edit form. A paid invoice has nowhere left to go.
+ */
+const NEXT_STATUS: Record<string, { status: string; label: string; style: string } | undefined> = {
+  draft: { status: "sent", label: "Mark as sent", style: "bg-ink text-paper" },
+  sent: { status: "paid", label: "Mark as paid", style: "bg-paid text-paper" },
+  overdue: { status: "paid", label: "Mark as paid", style: "bg-paid text-paper" },
+};
+
 
 
 export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]">) {
   const [id, setId] = useState<string | null>(null);
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [loading, setLoading] = useState(true);
+  const [savingStatus, setSavingStatus] = useState(false);
+
+  /** PATCH the status and keep the response, so the page never reloads. */
+  async function saveStatus(status: string) {
+    if (!id) return;
+    setSavingStatus(true);
+    try {
+      const res = await api.patch<Invoice>(`/invoices/${id}`, { status });
+      setInvoice(res.data);
+      toast.success(`Invoice marked as ${STATUS_LABELS[status].toLowerCase()}`);
+    } catch (err) {
+      showApiError(err, "Failed to change the status");
+    } finally {
+      setSavingStatus(false);
+    }
+  }
 
   useEffect(() => { params.then(({ id }) => setId(id)); }, [params]);
 
@@ -52,6 +79,8 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
 
   if (!invoice) return <p className="text-sm text-gray-400">Invoice not found.</p>;
 
+  const next = NEXT_STATUS[invoice.status];
+
   return (
     <div className="max-w-3xl space-y-4">
       {/* Toolbar — hidden on print */}
@@ -62,16 +91,32 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
           </svg>
           Invoices
         </Link>
-        <Link
-          href={`/invoices/${invoice?.id}/print`}
-          target="_blank"
-          className="flex items-center gap-2 border border-gray-200 hover:border-gray-300 text-sm text-gray-600 px-4 py-2 rounded-lg transition-colors hover:bg-gray-50"
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a1 1 0 001-1v-4a1 1 0 00-1-1H9a1 1 0 00-1 1v4a1 1 0 001 1zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-          </svg>
-          Print / Download
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {next ? (
+            <button
+              type="button"
+              onClick={() => saveStatus(next.status)}
+              disabled={savingStatus}
+              className={`h-11 rounded-[9px] px-4 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60 ${next.style}`}
+            >
+              {savingStatus ? "Saving…" : next.label}
+            </button>
+          ) : (
+            <span className="inline-flex h-11 items-center rounded-[9px] bg-paid-soft px-4 text-sm font-semibold text-paid">
+              Paid
+            </span>
+          )}
+          <Link
+            href={`/invoices/${invoice.id}/print`}
+            target="_blank"
+            className="flex h-11 items-center gap-2 rounded-[9px] border border-rule bg-paper px-4 text-sm font-semibold text-ink-soft transition-colors hover:text-ink"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a1 1 0 001-1v-4a1 1 0 00-1-1H9a1 1 0 00-1 1v4a1 1 0 001 1zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+            </svg>
+            Print / Download
+          </Link>
+        </div>
       </div>
 
       {/* Invoice card */}
