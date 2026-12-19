@@ -1,103 +1,106 @@
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import { InvoiceHero } from "@/components/InvoiceHero";
+import { statusPill } from "@/lib/status";
 
-const pill = {
-  neutral: "bg-ledger text-ink-soft",
-  active: "bg-mark/60 text-ink",
-  paid: "bg-paid-soft text-paid",
-  due: "bg-due-soft text-due",
-};
-
-function Pill({ tone, children }: { tone: keyof typeof pill; children: React.ReactNode }) {
-  return (
-    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${pill[tone]}`}>
-      {children}
-    </span>
-  );
-}
+/** The four numbers the dashboard actually shows, as a preview. */
+const stats = [
+  { label: "Earned this year", value: "48,250.00", note: "31 paid invoices", tone: "text-ink" },
+  { label: "Still owed", value: "6,900.00", note: "2 overdue", tone: "text-due" },
+  { label: "Active projects", value: "5", note: "12 open tasks", tone: "text-ink" },
+  { label: "Clients", value: "14", note: "in your records", tone: "text-ink" },
+];
 
 const features = [
   {
     name: "Clients",
-    text: "Contact details, company and notes for everyone you work with.",
-    sample: (
-      <span className="text-sm">
-        <span className="font-medium">Atlas Café</span>
-        <span className="text-ink-soft"> — Salma B., +212 6…</span>
-      </span>
-    ),
+    text: "Contact details, company and notes for everyone you work with, with what each one still owes.",
+    pills: [
+      { label: "Atlas Café", status: "draft" },
+      { label: "Owes 180.00", status: "overdue" },
+    ],
   },
   {
-    name: "Projects and tasks",
-    text: "Budget, dates and status for each project, with its to-do list underneath.",
-    sample: (
-      <span className="flex flex-wrap gap-1.5">
-        <Pill tone="neutral">To do</Pill>
-        <Pill tone="active">In progress</Pill>
-        <Pill tone="paid">Done</Pill>
-      </span>
-    ),
+    name: "Projects",
+    text: "Budget, dates and status for each job, with a budget bar that shows what you have spent and billed.",
+    pills: [
+      { label: "Pending", status: "pending" },
+      { label: "In progress", status: "in_progress" },
+      { label: "Completed", status: "completed" },
+    ],
+  },
+  {
+    name: "Tasks",
+    text: "A checklist under every project. Tick work off as you go, then bill it.",
+    pills: [
+      { label: "To do", status: "todo" },
+      { label: "Done", status: "done" },
+    ],
   },
   {
     name: "Expenses",
-    text: "Log hosting, software and travel against the project they belong to.",
-    sample: (
-      <span className="num text-sm">
-        Hosting <span className="text-ink-soft">(Dec 2)</span>{" "}
-        <span className="font-medium">25.50</span>
-      </span>
-    ),
+    text: "Hosting, software and travel, logged against the project they belong to.",
+    pills: [{ label: "Hosting 25.50", status: "draft" }],
   },
   {
     name: "Invoices",
-    text: "Numbered for you, totalled line by line, and flagged overdue once the due date passes.",
-    sample: (
-      <span className="flex flex-wrap gap-1.5">
-        <Pill tone="neutral">Draft</Pill>
-        <Pill tone="active">Sent</Pill>
-        <Pill tone="paid">Paid</Pill>
-        <Pill tone="due">Overdue</Pill>
-      </span>
-    ),
-  },
-  {
-    name: "Dashboard",
-    text: "What you've earned, what you're still owed, and what's in progress, on one screen.",
-    sample: (
-      <span className="num text-sm">
-        Earned <span className="font-medium">4,820.00</span>
-        <span className="ml-3">Owed</span> <span className="font-medium text-due">755.00</span>
-      </span>
-    ),
+    text: "Numbered for you and totalled line by line. Sent invoices turn overdue on their own once the due date passes.",
+    pills: [
+      { label: "Draft", status: "draft" },
+      { label: "Sent", status: "sent" },
+      { label: "Paid", status: "paid" },
+      { label: "Overdue", status: "overdue" },
+    ],
   },
 ];
 
 const steps = [
-  { title: "Add the client", text: "Name, email, company. Takes a few seconds." },
-  { title: "Track the project", text: "Set a budget and dates, add tasks, log expenses as they happen." },
-  { title: "Send the invoice", text: "Add the billable lines; the number and total are filled in for you." },
-  { title: "Get paid", text: "Mark it paid and it moves into your earnings. Late ones are flagged." },
+  { title: "Add the client", text: "Name, email and company. It takes a few seconds." },
+  { title: "Run the project", text: "Set a budget and dates, tick tasks off and log expenses as they happen." },
+  { title: "Send the invoice", text: "Create it from the project. Finished tasks and expenses are ready to bill." },
+  { title: "Get paid", text: "Mark it paid, close the project, and watch your earnings update." },
+];
+
+const faq = [
+  {
+    q: "Who is it for?",
+    a: "Independent freelancers — developers, designers, writers — who juggle a few clients at a time and bill per project.",
+  },
+  {
+    q: "Can other people see my clients?",
+    a: "No. Every client, project and invoice belongs to your account only.",
+  },
+  {
+    q: "Can I send invoices as PDF?",
+    a: "Open any invoice and choose Print or save as PDF.",
+  },
+  {
+    q: "What does it cost?",
+    a: "Free while in early access.",
+  },
 ];
 
 export default function Home() {
   return (
     <>
-      <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
-        <Logo />
-        <nav className="flex items-center gap-1 text-sm sm:gap-2" aria-label="Main">
-          <a href="#features" className="hidden rounded-md px-3 py-2 hover:bg-paper sm:inline-block">
+      <header className="mx-auto flex w-full max-w-[1200px] flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-8">
+        <Logo className="text-[19px]" />
+        <nav className="flex items-center gap-1 text-[15px]" aria-label="Main">
+          <a href="#features" className="hidden rounded-md px-3.5 py-2.5 hover:bg-paper sm:inline-block">
             Features
           </a>
-          <a href="#how" className="hidden rounded-md px-3 py-2 hover:bg-paper sm:inline-block">
+          <a href="#how" className="hidden rounded-md px-3.5 py-2.5 hover:bg-paper sm:inline-block">
             How it works
           </a>
-          <Link href="/login" className="whitespace-nowrap rounded-md px-3 py-2 hover:bg-paper">
+          <a href="#faq" className="hidden rounded-md px-3.5 py-2.5 hover:bg-paper sm:inline-block">
+            Questions
+          </a>
+          <Link href="/login" className="whitespace-nowrap rounded-md px-3.5 py-2.5 hover:bg-paper">
             Sign in
           </Link>
           <Link
             href="/register"
-            className="hidden whitespace-nowrap rounded-md bg-ink px-4 py-2 font-medium text-paper hover:bg-ink/90 sm:inline-block"
+            className="whitespace-nowrap rounded-[9px] bg-ink px-4 py-2.5 font-semibold text-paper hover:bg-ink/90"
           >
             Create account
           </Link>
@@ -106,23 +109,26 @@ export default function Home() {
 
       <main className="flex-1">
         {/* Hero */}
-        <section className="mx-auto grid w-full max-w-6xl items-center gap-14 px-5 pb-20 pt-10 sm:px-8 md:grid-cols-[1.05fr_1fr] md:pt-16 lg:gap-20">
+        <section className="mx-auto grid w-full max-w-[1200px] items-center gap-14 px-5 pb-20 pt-10 sm:px-8 md:grid-cols-[1.05fr_1fr] md:pb-24 md:pt-14 lg:gap-[72px]">
           <div>
-            <h1 className="font-display text-[2.75rem] font-extrabold leading-[1.02] tracking-[-0.025em] sm:text-6xl lg:text-7xl">
+            <h1 className="font-display text-[2.75rem] font-extrabold leading-[1.02] tracking-[-0.03em] sm:text-6xl lg:text-[76px]">
               From first brief to paid invoice.
             </h1>
-            <p className="mt-6 max-w-[34rem] text-lg leading-relaxed text-ink-soft">
-              Freelance Manager keeps your clients, projects, hours and expenses in one place,
-              turns the work into an invoice, and shows you who still owes you.
+            <p className="mt-7 max-w-[520px] text-[19px] leading-[1.6] text-ink-soft">
+              Keep clients, projects, tasks and expenses in one place. Turn finished work into an
+              invoice in a minute, and always know who still owes you.
             </p>
-            <div className="mt-9 flex flex-wrap items-center gap-x-6 gap-y-4">
+            <div className="mt-9 flex flex-wrap items-center gap-x-5 gap-y-4">
               <Link
                 href="/register"
-                className="rounded-lg bg-ink px-6 py-3.5 text-base font-medium text-paper shadow-[0_2px_0_rgba(27,37,80,0.25)] hover:bg-ink/90"
+                className="rounded-[10px] bg-ink px-6 py-4 text-base font-semibold text-paper shadow-[0_2px_0_rgba(27,37,80,0.25)] hover:bg-ink/90"
               >
                 Create your free account
               </Link>
-              <a href="#how" className="text-base font-medium underline decoration-rule decoration-2 underline-offset-4 hover:decoration-ink">
+              <a
+                href="#how"
+                className="text-base font-semibold underline decoration-rule decoration-2 underline-offset-[5px] hover:decoration-ink"
+              >
                 See how it works
               </a>
             </div>
@@ -130,58 +136,103 @@ export default function Home() {
           <InvoiceHero />
         </section>
 
+        {/* What the dashboard shows */}
+        <section aria-label="Product preview" className="px-5 pb-20 sm:px-8 md:pb-24">
+          <div className="mx-auto grid w-full max-w-[1136px] grid-cols-1 gap-px rounded-2xl border border-rule bg-paper p-7 shadow-[0_30px_60px_-40px_rgba(27,37,80,0.5)] sm:grid-cols-2 lg:grid-cols-4">
+            {stats.map((s, i) => (
+              <div
+                key={s.label}
+                className={`px-5 py-4 ${i < stats.length - 1 ? "lg:border-r lg:border-ledger" : ""}`}
+              >
+                <p className="text-sm text-ink-soft">{s.label}</p>
+                <p className={`num mt-1.5 font-display text-[34px] font-bold leading-none ${s.tone}`}>
+                  {s.value}
+                </p>
+                <p className="mt-1 text-sm text-ink-soft">{s.note}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
         {/* Features as a ledger */}
         <section id="features" className="border-y border-rule bg-paper">
-          <div className="mx-auto w-full max-w-6xl px-5 py-20 sm:px-8">
-            <h2 className="max-w-xl font-display text-3xl font-bold tracking-tight sm:text-4xl">
+          <div className="mx-auto w-full max-w-[1200px] px-5 py-20 sm:px-8 md:py-24">
+            <h2 className="max-w-[640px] font-display text-3xl font-bold tracking-[-0.02em] sm:text-4xl lg:text-[44px]">
               One record for every client job
             </h2>
-            <p className="mt-3 max-w-xl text-ink-soft">
+            <p className="mt-3.5 max-w-[560px] text-[17px] leading-[1.6] text-ink-soft">
               Each piece links to the next, so an expense lands on the right project and an invoice
-              knows which client it&apos;s for.
+              already knows its client.
             </p>
 
             <dl className="mt-12 border-t-2 border-ink">
               {features.map((f) => (
                 <div
                   key={f.name}
-                  className="grid gap-x-8 gap-y-2 border-b border-rule py-6 md:grid-cols-[13rem_1fr_17rem] md:items-center"
+                  className="grid gap-x-8 gap-y-3 border-b border-rule py-6 md:grid-cols-[220px_1fr_300px] md:items-center"
                 >
-                  <dt className="font-display text-xl font-semibold">{f.name}</dt>
-                  <dd className="max-w-[46ch] text-ink-soft">{f.text}</dd>
-                  <dd className="md:justify-self-end">{f.sample}</dd>
+                  <dt className="font-display text-[22px] font-semibold">{f.name}</dt>
+                  <dd className="max-w-[46ch] leading-[1.55] text-ink-soft">{f.text}</dd>
+                  <dd className="flex flex-wrap gap-1.5 md:justify-end">
+                    {f.pills.map((p) => (
+                      <span key={p.label} className={statusPill(p.status)}>
+                        {p.label}
+                      </span>
+                    ))}
+                  </dd>
                 </div>
               ))}
             </dl>
           </div>
         </section>
 
-        {/* How it works — a real sequence, so it's numbered */}
-        <section id="how" className="mx-auto w-full max-w-6xl px-5 py-20 sm:px-8">
-          <h2 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">How it works</h2>
-          <ol className="mt-12 grid gap-10 sm:grid-cols-2 lg:grid-cols-4 lg:gap-8">
+        {/* How it works */}
+        <section id="how" className="mx-auto w-full max-w-[1200px] px-5 py-20 sm:px-8 md:py-24">
+          <h2 className="font-display text-3xl font-bold tracking-[-0.02em] sm:text-4xl lg:text-[44px]">
+            How it works
+          </h2>
+          <ol className="mt-12 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
             {steps.map((s, i) => (
-              <li key={s.title} className="relative">
-                <span className="num font-display text-5xl font-extrabold text-ink/25" aria-hidden="true">
-                  {i + 1}
-                </span>
-                <h3 className="mt-2 font-display text-lg font-semibold">{s.title}</h3>
-                <p className="mt-1.5 text-ink-soft">{s.text}</p>
+              <li key={s.title} className="border-t-2 border-ink pt-4.5">
+                <p className="num font-display text-[15px] font-extrabold text-ink-soft">
+                  Step {i + 1}
+                </p>
+                <h3 className="mt-2 font-display text-[21px] font-semibold">{s.title}</h3>
+                <p className="mt-2 leading-[1.55] text-ink-soft">{s.text}</p>
               </li>
             ))}
           </ol>
         </section>
 
-        {/* Closing CTA */}
-        <section className="px-5 pb-24 sm:px-8">
-          <div className="mx-auto flex w-full max-w-6xl flex-col items-start gap-6 rounded-xl border border-rule bg-paper px-7 py-12 sm:px-12 md:flex-row md:items-center md:justify-between">
+        {/* Questions */}
+        <section id="faq" className="mx-auto w-full max-w-[1200px] px-5 pb-20 sm:px-8 md:pb-24">
+          <div className="grid gap-10 md:grid-cols-[1fr_2fr] md:gap-12">
+            <h2 className="font-display text-3xl font-bold tracking-[-0.02em] sm:text-4xl lg:text-[44px]">
+              Questions
+            </h2>
+            <div className="border-t-2 border-ink">
+              {faq.map((item) => (
+                <div key={item.q} className="border-b border-rule py-5">
+                  <h3 className="text-lg font-semibold">{item.q}</h3>
+                  <p className="mt-2 leading-[1.55] text-ink-soft">{item.a}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Closing banner */}
+        <section className="px-5 pb-24 sm:px-8 md:pb-28">
+          <div className="mx-auto flex w-full max-w-[1136px] flex-col items-start gap-7 rounded-[18px] bg-ink px-7 py-12 text-paper sm:px-14 md:flex-row md:items-center md:justify-between">
             <div>
-              <h2 className="font-display text-3xl font-bold tracking-tight">Start with your next client.</h2>
-              <p className="mt-2 text-ink-soft">Free to use. No card needed.</p>
+              <h2 className="font-display text-3xl font-bold tracking-[-0.02em] sm:text-[42px]">
+                Start with your next client.
+              </h2>
+              <p className="mt-2.5 text-[17px] text-rule">Free to use. No card needed.</p>
             </div>
             <Link
               href="/register"
-              className="shrink-0 rounded-lg bg-ink px-6 py-3.5 font-medium text-paper hover:bg-ink/90"
+              className="shrink-0 whitespace-nowrap rounded-[10px] bg-paper px-6 py-4 font-bold text-ink hover:bg-paper/90"
             >
               Create your free account
             </Link>
@@ -190,9 +241,17 @@ export default function Home() {
       </main>
 
       <footer className="border-t border-rule">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-5 py-8 text-sm text-ink-soft sm:flex-row sm:items-center sm:justify-between sm:px-8">
+        <div className="mx-auto flex w-full max-w-[1200px] flex-wrap items-center justify-between gap-4 px-5 py-7 text-sm text-ink-soft sm:px-8">
           <Logo className="text-base" />
-          <p>© {new Date().getFullYear()} Freelance Manager</p>
+          <p className="flex flex-wrap items-center gap-5">
+            <Link href="/login" className="text-ink-soft hover:text-ink">
+              Sign in
+            </Link>
+            <Link href="/register" className="text-ink-soft hover:text-ink">
+              Create account
+            </Link>
+            <span>© {new Date().getFullYear()}</span>
+          </p>
         </div>
       </footer>
     </>

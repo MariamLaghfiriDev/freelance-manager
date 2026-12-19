@@ -13,7 +13,7 @@ import { useId } from "react";
  */
 
 const CONTROL =
-  "w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition";
+  "w-full border border-rule bg-ledger rounded-lg px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft outline-none focus:bg-paper focus:border-ink focus:ring-2 focus:ring-ink/15 transition";
 
 function Label({
   htmlFor,
@@ -25,9 +25,9 @@ function Label({
   required?: boolean;
 }) {
   return (
-    <label htmlFor={htmlFor} className="block text-[13px] font-medium text-gray-600">
+    <label htmlFor={htmlFor} className="block text-[13px] font-medium text-ink-soft">
       {children}
-      {required && <span className="text-red-400"> *</span>}
+      {required && <span className="text-due"> *</span>}
     </label>
   );
 }

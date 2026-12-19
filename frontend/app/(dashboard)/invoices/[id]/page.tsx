@@ -5,6 +5,7 @@ import Link from "next/link";
 import toast from "react-hot-toast";
 import api from "@/lib/axios";
 import { formatMoney } from "@/lib/format";
+import { statusColors, statusLabel } from "@/lib/status";
 import { isNotFound, showApiError } from "@/lib/api-error";
 import { NotFoundPanel } from "@/components/not-found-panel";
 
@@ -21,13 +22,7 @@ interface Invoice {
   items: { id: string; description: string; quantity: number; unitPrice: number; total: number }[];
 }
 
-const STATUS_COLORS: Record<string, string> = {
-  draft: "bg-gray-100 text-gray-500",
-  sent: "bg-blue-100 text-blue-700",
-  paid: "bg-green-100 text-green-700",
-  overdue: "bg-red-100 text-red-600",
-};
-const STATUS_LABELS: Record<string, string> = { draft: "Draft", sent: "Sent", paid: "Paid", overdue: "Overdue" };
+
 
 /**
  * The one move each status can make, so an invoice can be moved along without
@@ -55,7 +50,7 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
     try {
       const res = await api.patch<Invoice>(`/invoices/${id}`, { status });
       setInvoice(res.data);
-      toast.success(`Invoice marked as ${STATUS_LABELS[status].toLowerCase()}`);
+      toast.success(`Invoice marked as ${statusLabel(status).toLowerCase()}`);
     } catch (err) {
       showApiError(err, "Failed to change the status");
     } finally {
@@ -79,7 +74,7 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
 
   if (loading) return (
     <div className="flex items-center justify-center h-64">
-      <div className="w-6 h-6 rounded-full border-2 border-[#c8a97e] border-t-transparent animate-spin" />
+      <div className="w-6 h-6 rounded-full border-2 border-ink border-t-transparent animate-spin" />
     </div>
   );
 
@@ -93,7 +88,7 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
     <div className="max-w-3xl space-y-4">
       {/* Toolbar — hidden on print */}
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <Link href="/invoices" className="inline-flex items-center gap-1.5 text-sm text-gray-400 hover:text-gray-600 transition-colors">
+        <Link href="/invoices" className="inline-flex items-center gap-1.5 text-sm text-ink-soft hover:text-ink-soft transition-colors">
           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
           </svg>
@@ -128,71 +123,71 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
       </div>
 
       {/* Invoice card */}
-      <div id="invoice-print" className="bg-white border border-gray-100 rounded-2xl shadow-sm p-5 sm:p-8 space-y-8">
+      <div id="invoice-print" className="bg-paper border border-rule rounded-2xl shadow-sm p-5 sm:p-8 space-y-8">
 
         {/* Top: number + status */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2.5 mb-1">
-              <div className="w-7 h-7 rounded-lg bg-[#c8a97e] flex items-center justify-center">
-                <svg className="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" strokeWidth={2.2} viewBox="0 0 24 24">
+              <div className="w-7 h-7 rounded-lg bg-ink flex items-center justify-center">
+                <svg className="w-3.5 h-3.5 text-paper" fill="none" stroke="currentColor" strokeWidth={2.2} viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M3 7h18M3 12h18M3 17h10" />
                 </svg>
               </div>
-              <span className="text-sm font-semibold text-gray-400 tracking-wide">FreelanceManager</span>
+              <span className="text-sm font-semibold text-ink-soft tracking-wide">FreelanceManager</span>
             </div>
-            <h1 className="text-2xl font-bold text-gray-900">{invoice.invoiceNumber}</h1>
+            <h1 className="text-2xl font-bold text-ink">{invoice.invoiceNumber}</h1>
           </div>
-          <span className={`text-xs font-semibold px-3 py-1 rounded-full ${STATUS_COLORS[invoice.status]}`}>
-            {STATUS_LABELS[invoice.status]}
+          <span className={`${statusColors(invoice.status)} rounded-full px-3 py-1 text-xs font-semibold`}>
+            {statusLabel(invoice.status)}
           </span>
         </div>
 
         {/* Client + meta */}
         <div className="grid gap-6 sm:grid-cols-2 sm:gap-8">
           <div>
-            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-2">Bill to</p>
-            <p className="font-semibold text-gray-900">{invoice.client?.fullName ?? "—"}</p>
-            {invoice.client?.company && <p className="text-sm text-gray-500">{invoice.client.company}</p>}
-            {invoice.client?.email && <p className="text-sm text-gray-500">{invoice.client.email}</p>}
-            {invoice.client?.address && <p className="text-sm text-gray-500">{invoice.client.address}</p>}
+            <p className="text-xs font-medium text-ink-soft uppercase tracking-wide mb-2">Bill to</p>
+            <p className="font-semibold text-ink">{invoice.client?.fullName ?? "—"}</p>
+            {invoice.client?.company && <p className="text-sm text-ink-soft">{invoice.client.company}</p>}
+            {invoice.client?.email && <p className="text-sm text-ink-soft">{invoice.client.email}</p>}
+            {invoice.client?.address && <p className="text-sm text-ink-soft">{invoice.client.address}</p>}
           </div>
           <div className="space-y-2">
             <div className="flex justify-between text-sm">
-              <span className="text-gray-400">Invoice date</span>
-              <span className="text-gray-700">{new Date(invoice.createdAt).toLocaleDateString()}</span>
+              <span className="text-ink-soft">Invoice date</span>
+              <span className="text-ink">{new Date(invoice.createdAt).toLocaleDateString()}</span>
             </div>
             <div className="flex justify-between text-sm">
-              <span className="text-gray-400">Due date</span>
-              <span className="text-gray-700 font-medium">{new Date(invoice.dueDate).toLocaleDateString()}</span>
+              <span className="text-ink-soft">Due date</span>
+              <span className="text-ink font-medium">{new Date(invoice.dueDate).toLocaleDateString()}</span>
             </div>
             {invoice.project && (
               <div className="flex justify-between text-sm">
-                <span className="text-gray-400">Project</span>
-                <span className="text-gray-700">{invoice.project.title}</span>
+                <span className="text-ink-soft">Project</span>
+                <span className="text-ink">{invoice.project.title}</span>
               </div>
             )}
           </div>
         </div>
 
         {/* Items table */}
-        <div className="overflow-x-auto rounded-xl border border-gray-100">
+        <div className="overflow-x-auto rounded-xl border border-rule">
           <table className="w-full min-w-[34rem] text-sm">
             <thead>
-              <tr className="bg-gray-50 border-b border-gray-100">
-                <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Description</th>
-                <th className="text-center px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Qty</th>
-                <th className="text-right px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Unit price</th>
-                <th className="text-right px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Total</th>
+              <tr className="bg-ledger border-b border-rule">
+                <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Description</th>
+                <th className="text-center px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Qty</th>
+                <th className="text-right px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Unit price</th>
+                <th className="text-right px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Total</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-50">
+            <tbody className="divide-y divide-rule">
               {invoice.items.map((item, idx) => (
                 <tr key={idx}>
-                  <td className="px-5 py-3.5 text-gray-900">{item.description}</td>
-                  <td className="px-5 py-3.5 text-gray-500 text-center">{item.quantity}</td>
-                  <td className="px-5 py-3.5 text-gray-500 text-right">{formatMoney(item.unitPrice)}</td>
-                  <td className="px-5 py-3.5 font-medium text-gray-900 text-right">{formatMoney(item.total)}</td>
+                  <td className="px-5 py-3.5 text-ink">{item.description}</td>
+                  <td className="px-5 py-3.5 text-ink-soft text-center">{item.quantity}</td>
+                  <td className="px-5 py-3.5 text-ink-soft text-right">{formatMoney(item.unitPrice)}</td>
+                  <td className="px-5 py-3.5 font-medium text-ink text-right">{formatMoney(item.total)}</td>
                 </tr>
               ))}
             </tbody>
@@ -202,22 +197,22 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
         {/* Total */}
         <div className="flex justify-end">
           <div className="w-64 space-y-2">
-            <div className="flex justify-between text-sm text-gray-500">
+            <div className="flex justify-between text-sm text-ink-soft">
               <span>Subtotal</span>
               <span>{formatMoney(invoice.totalAmount)}</span>
             </div>
-            <div className="flex justify-between font-semibold text-base border-t border-gray-100 pt-2">
+            <div className="flex justify-between font-semibold text-base border-t border-rule pt-2">
               <span>Total</span>
-              <span className="text-[#c8a97e]">{formatMoney(invoice.totalAmount)}</span>
+              <span className="text-ink">{formatMoney(invoice.totalAmount)}</span>
             </div>
           </div>
         </div>
 
         {/* Notes */}
         {invoice.notes && (
-          <div className="border-t border-gray-100 pt-6">
-            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-1.5">Notes</p>
-            <p className="text-sm text-gray-600 whitespace-pre-line">{invoice.notes}</p>
+          <div className="border-t border-rule pt-6">
+            <p className="text-xs font-medium text-ink-soft uppercase tracking-wide mb-1.5">Notes</p>
+            <p className="text-sm text-ink-soft whitespace-pre-line">{invoice.notes}</p>
           </div>
         )}
       </div>

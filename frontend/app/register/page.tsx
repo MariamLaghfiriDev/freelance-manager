@@ -44,26 +44,26 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#f5f4f2] px-4">
+    <div className="min-h-screen flex items-center justify-center bg-ledger px-4">
       <div className="w-full max-w-sm">
 
         {/* Brand */}
         <div className="mb-8 text-center">
-          <div className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#c8a97e] mb-4">
-            <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" strokeWidth={2.2} viewBox="0 0 24 24">
+          <div className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-ink mb-4">
+            <svg className="w-5 h-5 text-paper" fill="none" stroke="currentColor" strokeWidth={2.2} viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" d="M3 7h18M3 12h18M3 17h10" />
             </svg>
           </div>
-          <h1 className="text-[22px] font-semibold text-gray-900 tracking-tight">Create account</h1>
-          <p className="mt-1 text-sm text-gray-400">Start managing your freelance work</p>
+          <h1 className="text-[22px] font-semibold text-ink tracking-tight">Create account</h1>
+          <p className="mt-1 text-sm text-ink-soft">Start managing your freelance work</p>
         </div>
 
         {/* Card */}
-        <div className="bg-white rounded-2xl shadow-md border border-gray-100 px-8 py-8">
+        <div className="bg-paper rounded-2xl shadow-md border border-rule px-8 py-8">
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-1.5">
-              <label htmlFor={nameId} className="block text-[13px] font-medium text-gray-600">
-                Full name <span className="text-red-400">*</span>
+              <label htmlFor={nameId} className="block text-[13px] font-medium text-ink-soft">
+                Full name <span className="text-due">*</span>
               </label>
               <input
                 id={nameId}
@@ -71,14 +71,14 @@ export default function RegisterPage() {
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition"
+                className="w-full border border-rule bg-ledger rounded-lg px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft outline-none focus:bg-paper focus:border-ink focus:ring-2 focus:ring-ink/15 transition"
                 placeholder="John Doe"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor={emailId} className="block text-[13px] font-medium text-gray-600">
-                Email address <span className="text-red-400">*</span>
+              <label htmlFor={emailId} className="block text-[13px] font-medium text-ink-soft">
+                Email address <span className="text-due">*</span>
               </label>
               <input
                 id={emailId}
@@ -86,14 +86,14 @@ export default function RegisterPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition"
+                className="w-full border border-rule bg-ledger rounded-lg px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft outline-none focus:bg-paper focus:border-ink focus:ring-2 focus:ring-ink/15 transition"
                 placeholder="you@example.com"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor={passwordId} className="block text-[13px] font-medium text-gray-600">
-                Password <span className="text-red-400">*</span>
+              <label htmlFor={passwordId} className="block text-[13px] font-medium text-ink-soft">
+                Password <span className="text-due">*</span>
               </label>
               <input
                 id={passwordId}
@@ -102,7 +102,7 @@ export default function RegisterPage() {
                 minLength={8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition"
+                className="w-full border border-rule bg-ledger rounded-lg px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft outline-none focus:bg-paper focus:border-ink focus:ring-2 focus:ring-ink/15 transition"
                 placeholder="Min. 8 characters"
               />
             </div>
@@ -119,16 +119,16 @@ export default function RegisterPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-[#c8a97e] hover:bg-[#b8935f] active:bg-[#a67d4b] text-white font-medium py-2.5 rounded-lg text-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed mt-1"
+              className="w-full bg-ink hover:bg-ink/90 active:bg-ink text-paper font-medium py-2.5 rounded-lg text-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed mt-1"
             >
               {loading ? "Creating account…" : "Create account"}
             </button>
           </form>
         </div>
 
-        <p className="mt-5 text-center text-sm text-gray-400">
+        <p className="mt-5 text-center text-sm text-ink-soft">
           Already have an account?{" "}
-          <Link href="/login" className="text-[#c8a97e] hover:text-[#b8935f] font-medium transition-colors">
+          <Link href="/login" className="text-ink hover:text-ink font-medium transition-colors">
             Sign in
           </Link>
         </p>

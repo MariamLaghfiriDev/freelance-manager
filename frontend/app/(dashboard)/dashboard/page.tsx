@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import api from "@/lib/axios";
 import { formatMoney } from "@/lib/format";
+import { statusColors, statusLabel, statusPill } from "@/lib/status";
 import { showApiError } from "@/lib/api-error";
 
 interface DashboardData {
@@ -29,29 +30,6 @@ interface DashboardData {
   }[];
 }
 
-const STATUS_COLORS: Record<string, string> = {
-  pending: "bg-yellow-100 text-yellow-700",
-  in_progress: "bg-blue-100 text-blue-700",
-  completed: "bg-green-100 text-green-700",
-  cancelled: "bg-gray-100 text-gray-500",
-  draft: "bg-gray-100 text-gray-500",
-  sent: "bg-blue-100 text-blue-700",
-  paid: "bg-green-100 text-green-700",
-  overdue: "bg-red-100 text-red-600",
-};
-
-const STATUS_LABELS: Record<string, string> = {
-  pending: "Pending",
-  in_progress: "In Progress",
-  completed: "Completed",
-  cancelled: "Cancelled",
-  draft: "Draft",
-  sent: "Sent",
-  paid: "Paid",
-  overdue: "Overdue",
-};
-
-
 
 function StatCard({
   label,
@@ -65,10 +43,10 @@ function StatCard({
   accent?: boolean;
 }) {
   return (
-    <div className={`bg-white rounded-xl border p-5 shadow-sm ${accent ? "border-[#c8a97e]/40" : "border-gray-100"}`}>
-      <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">{label}</p>
-      <p className={`mt-2 text-2xl font-semibold ${accent ? "text-[#c8a97e]" : "text-gray-900"}`}>{value}</p>
-      {sub && <p className="mt-1 text-xs text-gray-400">{sub}</p>}
+    <div className={`bg-paper rounded-xl border p-5 shadow-sm ${accent ? "border-ink/40" : "border-rule"}`}>
+      <p className="text-xs font-medium text-ink-soft uppercase tracking-wide">{label}</p>
+      <p className={`mt-2 text-2xl font-semibold ${accent ? "text-ink" : "text-ink"}`}>{value}</p>
+      {sub && <p className="mt-1 text-xs text-ink-soft">{sub}</p>}
     </div>
   );
 }
@@ -88,7 +66,7 @@ export default function DashboardPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="w-6 h-6 rounded-full border-2 border-[#c8a97e] border-t-transparent animate-spin" />
+        <div className="w-6 h-6 rounded-full border-2 border-ink border-t-transparent animate-spin" />
       </div>
     );
   }
@@ -103,8 +81,8 @@ export default function DashboardPage() {
     <div className="space-y-8 max-w-5xl">
       {/* Header */}
       <div>
-        <h1 className="text-xl font-semibold text-gray-900">Dashboard</h1>
-        <p className="text-sm text-gray-400 mt-0.5">Here&apos;s what&apos;s happening with your work.</p>
+        <h1 className="text-xl font-semibold text-ink">Dashboard</h1>
+        <p className="text-sm text-ink-soft mt-0.5">Here&apos;s what&apos;s happening with your work.</p>
       </div>
 
       {/* Stat Cards */}
@@ -135,42 +113,42 @@ export default function DashboardPage() {
       {/* Project status breakdown */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {Object.entries(data.projects).map(([status, count]) => (
-          <div key={status} className="bg-white border border-gray-100 rounded-lg px-4 py-3 flex items-center justify-between shadow-sm">
-            <span className="text-sm text-gray-500">{STATUS_LABELS[status]}</span>
-            <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${STATUS_COLORS[status]}`}>{count}</span>
+          <div key={status} className="bg-paper border border-rule rounded-lg px-4 py-3 flex items-center justify-between shadow-sm">
+            <span className="text-sm text-ink-soft">{statusLabel(status)}</span>
+            <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${statusColors(status)}`}>{count}</span>
           </div>
         ))}
       </div>
 
       <div className="grid lg:grid-cols-2 gap-6">
         {/* Recent Projects */}
-        <div className="bg-white border border-gray-100 rounded-xl shadow-sm">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-            <h2 className="text-sm font-semibold text-gray-900">Recent Projects</h2>
-            <Link href="/projects" className="text-xs text-[#c8a97e] hover:underline">
+        <div className="bg-paper border border-rule rounded-xl shadow-sm">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-rule">
+            <h2 className="text-sm font-semibold text-ink">Recent Projects</h2>
+            <Link href="/projects" className="text-xs text-ink hover:underline">
               View all
             </Link>
           </div>
-          <div className="divide-y divide-gray-50">
+          <div className="divide-y divide-rule">
             {data.recentProjects.length === 0 && (
-              <p className="px-5 py-6 text-sm text-gray-400 text-center">No projects yet</p>
+              <p className="px-5 py-6 text-sm text-ink-soft text-center">No projects yet</p>
             )}
             {data.recentProjects.map((p) => (
               <Link
                 key={p.id}
                 href={`/projects/${p.id}`}
-                className="flex items-center justify-between px-5 py-3.5 hover:bg-gray-50 transition-colors"
+                className="flex items-center justify-between px-5 py-3.5 hover:bg-ledger transition-colors"
               >
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-gray-900 truncate">{p.title}</p>
-                  <p className="text-xs text-gray-400 truncate">{p.client?.fullName ?? "—"}</p>
+                  <p className="text-sm font-medium text-ink truncate">{p.title}</p>
+                  <p className="text-xs text-ink-soft truncate">{p.client?.fullName ?? "—"}</p>
                 </div>
                 <div className="flex items-center gap-3 ml-4 shrink-0">
                   {p.budget && (
-                    <span className="text-xs text-gray-500">{formatMoney(p.budget)}</span>
+                    <span className="text-xs text-ink-soft">{formatMoney(p.budget)}</span>
                   )}
-                  <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${STATUS_COLORS[p.status]}`}>
-                    {STATUS_LABELS[p.status]}
+                  <span className={statusPill(p.status)}>
+                    {statusLabel(p.status)}
                   </span>
                 </div>
               </Link>
@@ -179,31 +157,31 @@ export default function DashboardPage() {
         </div>
 
         {/* Recent Invoices */}
-        <div className="bg-white border border-gray-100 rounded-xl shadow-sm">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-            <h2 className="text-sm font-semibold text-gray-900">Recent Invoices</h2>
-            <Link href="/invoices" className="text-xs text-[#c8a97e] hover:underline">
+        <div className="bg-paper border border-rule rounded-xl shadow-sm">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-rule">
+            <h2 className="text-sm font-semibold text-ink">Recent Invoices</h2>
+            <Link href="/invoices" className="text-xs text-ink hover:underline">
               View all
             </Link>
           </div>
-          <div className="divide-y divide-gray-50">
+          <div className="divide-y divide-rule">
             {data.recentInvoices.length === 0 && (
-              <p className="px-5 py-6 text-sm text-gray-400 text-center">No invoices yet</p>
+              <p className="px-5 py-6 text-sm text-ink-soft text-center">No invoices yet</p>
             )}
             {data.recentInvoices.map((inv) => (
               <Link
                 key={inv.id}
                 href={`/invoices/${inv.id}`}
-                className="flex items-center justify-between px-5 py-3.5 hover:bg-gray-50 transition-colors"
+                className="flex items-center justify-between px-5 py-3.5 hover:bg-ledger transition-colors"
               >
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-gray-900">{inv.invoiceNumber}</p>
-                  <p className="text-xs text-gray-400 truncate">{inv.client?.fullName ?? "—"}</p>
+                  <p className="text-sm font-medium text-ink">{inv.invoiceNumber}</p>
+                  <p className="text-xs text-ink-soft truncate">{inv.client?.fullName ?? "—"}</p>
                 </div>
                 <div className="flex items-center gap-3 ml-4 shrink-0">
-                  <span className="text-xs font-medium text-gray-700">{formatMoney(inv.totalAmount)}</span>
-                  <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${STATUS_COLORS[inv.status]}`}>
-                    {STATUS_LABELS[inv.status]}
+                  <span className="text-xs font-medium text-ink">{formatMoney(inv.totalAmount)}</span>
+                  <span className={statusPill(inv.status)}>
+                    {statusLabel(inv.status)}
                   </span>
                 </div>
               </Link>
@@ -215,9 +193,9 @@ export default function DashboardPage() {
       {/* Invoice status breakdown */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {Object.entries(data.invoices).map(([status, count]) => (
-          <div key={status} className="bg-white border border-gray-100 rounded-lg px-4 py-3 flex items-center justify-between shadow-sm">
-            <span className="text-sm text-gray-500">{STATUS_LABELS[status]}</span>
-            <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${STATUS_COLORS[status]}`}>
+          <div key={status} className="bg-paper border border-rule rounded-lg px-4 py-3 flex items-center justify-between shadow-sm">
+            <span className="text-sm text-ink-soft">{statusLabel(status)}</span>
+            <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${statusColors(status)}`}>
               {count}/{totalInvoices}
             </span>
           </div>

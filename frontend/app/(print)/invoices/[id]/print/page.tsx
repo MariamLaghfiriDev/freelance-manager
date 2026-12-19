@@ -21,10 +21,11 @@ interface Invoice {
 
 const STATUS_LABELS: Record<string, string> = { draft: "Draft", sent: "Sent", paid: "Paid", overdue: "Overdue" };
 const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
-  draft:   { bg: "#f3f4f6", text: "#6b7280" },
-  sent:    { bg: "#dbeafe", text: "#1d4ed8" },
-  paid:    { bg: "#d1fae5", text: "#065f46" },
-  overdue: { bg: "#fee2e2", text: "#b91c1c" },
+  // The tones from lib/status.ts, as hex: this page is plain CSS on paper.
+  draft:   { bg: "#e9edf4", text: "#4a5478" },
+  sent:    { bg: "#f3dc6b", text: "#1b2550" },
+  paid:    { bg: "#dcefe6", text: "#0f6a49" },
+  overdue: { bg: "#f8e6d8", text: "#9a4512" },
 };
 
 
@@ -52,7 +53,7 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
     <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh" }}>
       <div style={{
         width: 24, height: 24, borderRadius: "50%",
-        border: "2px solid #c8a97e", borderTopColor: "transparent",
+        border: "2px solid #1b2550", borderTopColor: "transparent",
         animation: "spin 0.7s linear infinite",
       }} />
       <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
@@ -127,8 +128,8 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
         }
         .btn:hover { background: #f9fafb; border-color: #d1d5db; }
         .btn-accent {
-          background: #c8a97e;
-          border-color: #c8a97e;
+          background: #1b2550;
+          border-color: #1b2550;
           color: white;
         }
         .btn-accent:hover { background: #b8935f; border-color: #b8935f; }
@@ -145,7 +146,7 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
 
         .accent-bar {
           height: 5px;
-          background: linear-gradient(90deg, #c8a97e, #e2c9a0);
+          background: linear-gradient(90deg, #1b2550, #4a5478);
         }
 
         .inner {
@@ -167,7 +168,7 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
         .brand-icon {
           width: 32px;
           height: 32px;
-          background: #c8a97e;
+          background: #1b2550;
           border-radius: 8px;
           display: flex;
           align-items: center;
@@ -252,7 +253,7 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
         }
         .meta-field-label { color: #9ca3af; font-weight: 500; }
         .meta-field-value { color: #374151; font-weight: 600; }
-        .meta-field-value.accent { color: #c8a97e; }
+        .meta-field-value.accent { color: #1b2550; }
 
         /* Table */
         table {
@@ -261,7 +262,7 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
           margin-bottom: 24px;
         }
         thead tr {
-          border-bottom: 2px solid #c8a97e;
+          border-bottom: 2px solid #1b2550;
         }
         thead th {
           font-size: 10px;
@@ -308,11 +309,11 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
           font-size: 16px;
           font-weight: 700;
           color: #111827;
-          border-top: 2px solid #c8a97e;
+          border-top: 2px solid #1b2550;
           margin-top: 8px;
           padding-top: 10px;
         }
-        .totals-total span:last-child { color: #c8a97e; }
+        .totals-total span:last-child { color: #1b2550; }
 
         /* Notes */
         .notes-section {
@@ -320,7 +321,7 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
           padding: 16px 20px;
           background: #fafaf9;
           border-radius: 8px;
-          border-left: 3px solid #c8a97e;
+          border-left: 3px solid #1b2550;
         }
         .notes-label {
           font-size: 10px;
@@ -349,7 +350,7 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
         .footer-brand {
           font-size: 12px;
           font-weight: 600;
-          color: #c8a97e;
+          color: #1b2550;
         }
         .footer-date {
           font-size: 11px;

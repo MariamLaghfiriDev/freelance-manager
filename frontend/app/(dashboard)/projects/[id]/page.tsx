@@ -5,6 +5,7 @@ import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
 import { CURRENCY, formatMoney } from "@/lib/format";
+import { statusLabel, statusPill } from "@/lib/status";
 import { stripEmpty, toPatch } from "@/lib/payload";
 import { isNotFound, showApiError } from "@/lib/api-error";
 import { NotFoundPanel } from "@/components/not-found-panel";
@@ -43,29 +44,15 @@ const CLEARABLE_TASK = ["description", "dueDate"] as const;
 const CLEARABLE_EXPENSE = ["category"] as const;
 
 const TASK_STATUSES = ["todo", "in_progress", "done"];
-const TASK_LABELS: Record<string, string> = { todo: "To Do", in_progress: "In Progress", done: "Done" };
-const TASK_COLORS: Record<string, string> = {
-  todo: "bg-gray-100 text-gray-500",
-  in_progress: "bg-blue-100 text-blue-700",
-  done: "bg-green-100 text-green-700",
-};
-const PROJECT_STATUS_COLORS: Record<string, string> = {
-  pending: "bg-yellow-100 text-yellow-700",
-  in_progress: "bg-blue-100 text-blue-700",
-  completed: "bg-green-100 text-green-700",
-  cancelled: "bg-gray-100 text-gray-500",
-};
-const PROJECT_STATUS_LABELS: Record<string, string> = {
-  pending: "Pending", in_progress: "In Progress", completed: "Completed", cancelled: "Cancelled",
-};
+const PROJECT_STATUSES = ["pending", "in_progress", "completed", "cancelled"];
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/30 p-4 sm:items-center">
-      <div className="my-auto max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white shadow-xl">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/30 p-4 sm:items-center">
+      <div className="my-auto max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-paper shadow-xl">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-rule">
+          <h2 className="text-sm font-semibold text-ink">{title}</h2>
+          <button onClick={onClose} className="text-ink-soft hover:text-ink-soft transition-colors">
             <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
             </svg>
@@ -143,7 +130,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
       toast.success(
         status === "completed"
           ? "Project marked as completed"
-          : `Project set to ${PROJECT_STATUS_LABELS[status].toLowerCase()}`,
+          : `Project set to ${statusLabel(status).toLowerCase()}`,
       );
     } catch (err) {
       showApiError(err, "Failed to change the status");
@@ -240,7 +227,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
 
   if (loading) return (
     <div className="flex items-center justify-center h-64">
-      <div className="w-6 h-6 rounded-full border-2 border-[#c8a97e] border-t-transparent animate-spin" />
+      <div className="w-6 h-6 rounded-full border-2 border-ink border-t-transparent animate-spin" />
     </div>
   );
 
@@ -251,7 +238,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
   return (
     <div className="max-w-4xl space-y-6">
       {/* Back */}
-      <Link href="/projects" className="inline-flex items-center gap-1.5 text-sm text-gray-400 hover:text-gray-600 transition-colors">
+      <Link href="/projects" className="inline-flex items-center gap-1.5 text-sm text-ink-soft hover:text-ink-soft transition-colors">
         <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
         </svg>
@@ -259,30 +246,30 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
       </Link>
 
       {/* Project header */}
-      <div className="bg-white border border-gray-100 rounded-xl shadow-sm px-6 py-5">
+      <div className="bg-paper border border-rule rounded-xl shadow-sm px-6 py-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-lg font-semibold text-gray-900">{project.title}</h1>
-              <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${PROJECT_STATUS_COLORS[project.status]}`}>
-                {PROJECT_STATUS_LABELS[project.status]}
+              <h1 className="text-lg font-semibold text-ink">{project.title}</h1>
+              <span className={statusPill(project.status)}>
+                {statusLabel(project.status)}
               </span>
             </div>
-            {project.client && <p className="text-sm text-gray-400 mt-0.5">{project.client.fullName}</p>}
-            {project.description && <p className="text-sm text-gray-500 mt-2">{project.description}</p>}
+            {project.client && <p className="text-sm text-ink-soft mt-0.5">{project.client.fullName}</p>}
+            {project.description && <p className="text-sm text-ink-soft mt-2">{project.description}</p>}
           </div>
           {project.budget && (
             <div className="shrink-0 sm:text-right">
-              <p className="text-xs text-gray-400">Budget</p>
-              <p className="text-lg font-semibold text-[#c8a97e]">{formatMoney(project.budget)}</p>
+              <p className="text-xs text-ink-soft">Budget</p>
+              <p className="text-lg font-semibold text-ink">{formatMoney(project.budget)}</p>
             </div>
           )}
         </div>
 
         {/* Status: change it here instead of going back to the Edit form. */}
-        <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-gray-50 pt-4">
+        <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-rule pt-4">
           <div className="space-y-1.5">
-            <label htmlFor="project-status" className="block text-[13px] font-medium text-gray-600">
+            <label htmlFor="project-status" className="block text-[13px] font-medium text-ink-soft">
               Status
             </label>
             <select
@@ -292,8 +279,8 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
               onChange={(e) => saveStatus(e.target.value)}
               className="h-11 rounded-[9px] border border-rule bg-paper px-3 text-sm text-ink outline-none focus:border-ink disabled:opacity-60"
             >
-              {Object.entries(PROJECT_STATUS_LABELS).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
+              {PROJECT_STATUSES.map((value) => (
+                <option key={value} value={value}>{statusLabel(value)}</option>
               ))}
             </select>
           </div>
@@ -316,21 +303,21 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
           )}
         </div>
         {(project.startDate || project.endDate) && (
-          <div className="flex flex-wrap gap-x-6 gap-y-1 mt-4 pt-4 border-t border-gray-50 text-xs text-gray-400">
-            {project.startDate && <span>Start: <span className="text-gray-600">{new Date(project.startDate).toLocaleDateString()}</span></span>}
-            {project.endDate && <span>End: <span className="text-gray-600">{new Date(project.endDate).toLocaleDateString()}</span></span>}
+          <div className="flex flex-wrap gap-x-6 gap-y-1 mt-4 pt-4 border-t border-rule text-xs text-ink-soft">
+            {project.startDate && <span>Start: <span className="text-ink-soft">{new Date(project.startDate).toLocaleDateString()}</span></span>}
+            {project.endDate && <span>End: <span className="text-ink-soft">{new Date(project.endDate).toLocaleDateString()}</span></span>}
           </div>
         )}
       </div>
 
       {/* Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex max-w-full gap-1 overflow-x-auto bg-gray-100 p-1 rounded-lg w-fit">
+        <div className="flex max-w-full gap-1 overflow-x-auto bg-ledger p-1 rounded-lg w-fit">
           {(["tasks", "expenses"] as const).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
-              className={`px-4 py-1.5 text-xs font-medium rounded-md transition-colors ${tab === t ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-700"}`}
+              className={`px-4 py-1.5 text-xs font-medium rounded-md transition-colors ${tab === t ? "bg-paper text-ink shadow-sm" : "text-ink-soft hover:text-ink"}`}
             >
               {t === "tasks" ? `Tasks (${tasks.length})` : `Expenses (${expenses.length})`}
             </button>
@@ -338,7 +325,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
         </div>
         <button
           onClick={tab === "tasks" ? openAddTask : openAddExpense}
-          className="flex items-center gap-2 bg-[#c8a97e] hover:bg-[#b8935f] text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+          className="flex items-center gap-2 bg-ink hover:bg-ink/90 text-paper text-sm font-medium px-4 py-2 rounded-lg transition-colors"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
@@ -349,42 +336,42 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
 
       {/* Tasks tab */}
       {tab === "tasks" && (
-        <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
+        <div className="bg-paper border border-rule rounded-xl shadow-sm overflow-hidden">
           {tasks.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-40">
-              <p className="text-sm text-gray-400">No tasks yet</p>
-              <button onClick={openAddTask} className="mt-2 text-sm text-[#c8a97e] hover:underline">Add first task</button>
+              <p className="text-sm text-ink-soft">No tasks yet</p>
+              <button onClick={openAddTask} className="mt-2 text-sm text-ink hover:underline">Add first task</button>
             </div>
           ) : (
             <div className="overflow-x-auto">
             <table className="w-full min-w-[34rem] text-sm">
               <thead>
-                <tr className="border-b border-gray-100 bg-gray-50/60">
-                  <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Task</th>
-                  <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Status</th>
-                  <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Due</th>
+                <tr className="border-b border-rule bg-ledger/60">
+                  <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Task</th>
+                  <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Status</th>
+                  <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Due</th>
                   <th className="px-5 py-3" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-50">
+              <tbody className="divide-y divide-rule">
                 {tasks.map((t) => (
-                  <tr key={t.id} className="hover:bg-gray-50/60 transition-colors">
+                  <tr key={t.id} className="hover:bg-ledger/60 transition-colors">
                     <td className="px-5 py-3.5">
-                      <p className="font-medium text-gray-900">{t.title}</p>
-                      {t.description && <p className="text-xs text-gray-400 mt-0.5 truncate max-w-64">{t.description}</p>}
+                      <p className="font-medium text-ink">{t.title}</p>
+                      {t.description && <p className="text-xs text-ink-soft mt-0.5 truncate max-w-64">{t.description}</p>}
                     </td>
                     <td className="px-5 py-3.5">
-                      <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${TASK_COLORS[t.status]}`}>
-                        {TASK_LABELS[t.status]}
+                      <span className={statusPill(t.status)}>
+                        {statusLabel(t.status)}
                       </span>
                     </td>
-                    <td className="px-5 py-3.5 text-gray-500 text-xs">
+                    <td className="px-5 py-3.5 text-ink-soft text-xs">
                       {t.dueDate ? new Date(t.dueDate).toLocaleDateString() : "—"}
                     </td>
                     <td className="px-5 py-3.5">
                       <div className="flex items-center justify-end gap-2">
-                        <button onClick={() => openEditTask(t)} className="text-xs text-gray-400 hover:text-gray-700 px-2.5 py-1 rounded-md hover:bg-gray-100 transition-colors">Edit</button>
-                        <button onClick={() => setConfirmDeleteTask(t)} disabled={deletingTaskId === t.id} className="text-xs text-gray-400 hover:text-red-500 px-2.5 py-1 rounded-md hover:bg-red-50 transition-colors disabled:opacity-50">
+                        <button onClick={() => openEditTask(t)} className="text-xs text-ink-soft hover:text-ink px-2.5 py-1 rounded-md hover:bg-ledger transition-colors">Edit</button>
+                        <button onClick={() => setConfirmDeleteTask(t)} disabled={deletingTaskId === t.id} className="text-xs text-ink-soft hover:text-due px-2.5 py-1 rounded-md hover:bg-due-soft transition-colors disabled:opacity-50">
                           Delete
                         </button>
                       </div>
@@ -402,40 +389,40 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
       {tab === "expenses" && (
         <div className="space-y-3">
           {totalExpenses > 0 && (
-            <div className="bg-[#c8a97e]/10 border border-[#c8a97e]/20 rounded-lg px-4 py-3 flex items-center justify-between">
-              <span className="text-sm text-gray-600">Total expenses</span>
-              <span className="text-sm font-semibold text-[#c8a97e]">{formatMoney(totalExpenses)}</span>
+            <div className="bg-ledger border border-rule rounded-lg px-4 py-3 flex items-center justify-between">
+              <span className="text-sm text-ink-soft">Total expenses</span>
+              <span className="text-sm font-semibold text-ink">{formatMoney(totalExpenses)}</span>
             </div>
           )}
-          <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
+          <div className="bg-paper border border-rule rounded-xl shadow-sm overflow-hidden">
             {expenses.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-40">
-                <p className="text-sm text-gray-400">No expenses yet</p>
-                <button onClick={openAddExpense} className="mt-2 text-sm text-[#c8a97e] hover:underline">Log first expense</button>
+                <p className="text-sm text-ink-soft">No expenses yet</p>
+                <button onClick={openAddExpense} className="mt-2 text-sm text-ink hover:underline">Log first expense</button>
               </div>
             ) : (
               <div className="overflow-x-auto">
               <table className="w-full min-w-[34rem] text-sm">
                 <thead>
-                  <tr className="border-b border-gray-100 bg-gray-50/60">
-                    <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Description</th>
-                    <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Category</th>
-                    <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Date</th>
-                    <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Amount</th>
+                  <tr className="border-b border-rule bg-ledger/60">
+                    <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Description</th>
+                    <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Category</th>
+                    <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Date</th>
+                    <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Amount</th>
                     <th className="px-5 py-3" />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-50">
+                <tbody className="divide-y divide-rule">
                   {expenses.map((ex) => (
-                    <tr key={ex.id} className="hover:bg-gray-50/60 transition-colors">
-                      <td className="px-5 py-3.5 font-medium text-gray-900">{ex.description}</td>
-                      <td className="px-5 py-3.5 text-gray-500">{ex.category ?? "—"}</td>
-                      <td className="px-5 py-3.5 text-gray-500 text-xs">{new Date(ex.date).toLocaleDateString()}</td>
-                      <td className="px-5 py-3.5 font-medium text-gray-900">{formatMoney(ex.amount)}</td>
+                    <tr key={ex.id} className="hover:bg-ledger/60 transition-colors">
+                      <td className="px-5 py-3.5 font-medium text-ink">{ex.description}</td>
+                      <td className="px-5 py-3.5 text-ink-soft">{ex.category ?? "—"}</td>
+                      <td className="px-5 py-3.5 text-ink-soft text-xs">{new Date(ex.date).toLocaleDateString()}</td>
+                      <td className="px-5 py-3.5 font-medium text-ink">{formatMoney(ex.amount)}</td>
                       <td className="px-5 py-3.5">
                         <div className="flex items-center justify-end gap-2">
-                          <button onClick={() => openEditExpense(ex)} className="text-xs text-gray-400 hover:text-gray-700 px-2.5 py-1 rounded-md hover:bg-gray-100 transition-colors">Edit</button>
-                          <button onClick={() => setConfirmDeleteExpense(ex)} disabled={deletingExpenseId === ex.id} className="text-xs text-gray-400 hover:text-red-500 px-2.5 py-1 rounded-md hover:bg-red-50 transition-colors disabled:opacity-50">
+                          <button onClick={() => openEditExpense(ex)} className="text-xs text-ink-soft hover:text-ink px-2.5 py-1 rounded-md hover:bg-ledger transition-colors">Edit</button>
+                          <button onClick={() => setConfirmDeleteExpense(ex)} disabled={deletingExpenseId === ex.id} className="text-xs text-ink-soft hover:text-due px-2.5 py-1 rounded-md hover:bg-due-soft transition-colors disabled:opacity-50">
                             Delete
                           </button>
                         </div>
@@ -453,7 +440,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
       {/* Completing with unfinished tasks */}
       {confirmComplete && (
         <Modal title="Mark project as completed?" onClose={() => setConfirmComplete(false)}>
-          <p className="text-sm text-gray-600">
+          <p className="text-sm text-ink-soft">
             {openTasks === 1
               ? "1 task on this project is not done yet."
               : `${openTasks} tasks on this project are not done yet.`}{" "}
@@ -485,7 +472,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
           <form onSubmit={handleTaskSubmit} className="space-y-4">
             <Field label="Title" value={taskForm.title} onChange={(v) => setTaskForm((p) => ({ ...p, title: v }))} required placeholder="Task name" />
             <SelectField label="Status" value={taskForm.status} onChange={(v) => setTaskForm((p) => ({ ...p, status: v }))}>
-              {TASK_STATUSES.map((s) => <option key={s} value={s}>{TASK_LABELS[s]}</option>)}
+              {TASK_STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
             </SelectField>
             <Field label="Due date" value={taskForm.dueDate} onChange={(v) => setTaskForm((p) => ({ ...p, dueDate: v }))} type="date" />
             <TextareaField
@@ -496,8 +483,8 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
               placeholder="Optional details…"
             />
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowTaskForm(false)} className="px-4 py-2 text-sm text-gray-500 hover:bg-gray-100 rounded-lg transition-colors">Cancel</button>
-              <button type="submit" disabled={savingTask} className="px-4 py-2 text-sm font-medium bg-[#c8a97e] hover:bg-[#b8935f] text-white rounded-lg transition-colors disabled:opacity-60">
+              <button type="button" onClick={() => setShowTaskForm(false)} className="px-4 py-2 text-sm text-ink-soft hover:bg-ledger rounded-lg transition-colors">Cancel</button>
+              <button type="submit" disabled={savingTask} className="px-4 py-2 text-sm font-medium bg-ink hover:bg-ink/90 text-paper rounded-lg transition-colors disabled:opacity-60">
                 {savingTask ? "Saving…" : editingTask ? "Save changes" : "Add task"}
               </button>
             </div>
@@ -516,8 +503,8 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
             </div>
             <Field label="Category" value={expenseForm.category} onChange={(v) => setExpenseForm((p) => ({ ...p, category: v }))} placeholder="e.g. Software, Travel" />
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowExpenseForm(false)} className="px-4 py-2 text-sm text-gray-500 hover:bg-gray-100 rounded-lg transition-colors">Cancel</button>
-              <button type="submit" disabled={savingExpense} className="px-4 py-2 text-sm font-medium bg-[#c8a97e] hover:bg-[#b8935f] text-white rounded-lg transition-colors disabled:opacity-60">
+              <button type="button" onClick={() => setShowExpenseForm(false)} className="px-4 py-2 text-sm text-ink-soft hover:bg-ledger rounded-lg transition-colors">Cancel</button>
+              <button type="submit" disabled={savingExpense} className="px-4 py-2 text-sm font-medium bg-ink hover:bg-ink/90 text-paper rounded-lg transition-colors disabled:opacity-60">
                 {savingExpense ? "Saving…" : editingExpense ? "Save changes" : "Log expense"}
               </button>
             </div>

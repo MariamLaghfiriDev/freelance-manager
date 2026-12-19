@@ -40,11 +40,11 @@ function Modal({
   children: React.ReactNode;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/30 p-4 sm:items-center">
-      <div className="my-auto max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white shadow-xl">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <h2 className="text-sm font-semibold text-gray-900">{title}</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/30 p-4 sm:items-center">
+      <div className="my-auto max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-paper shadow-xl">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-rule">
+          <h2 className="text-sm font-semibold text-ink">{title}</h2>
+          <button onClick={onClose} className="text-ink-soft hover:text-ink-soft transition-colors">
             <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
             </svg>
@@ -147,12 +147,12 @@ export default function ClientsPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-gray-900">Clients</h1>
-          <p className="text-sm text-gray-400 mt-0.5">{total} total</p>
+          <h1 className="text-xl font-semibold text-ink">Clients</h1>
+          <p className="text-sm text-ink-soft mt-0.5">{total} total</p>
         </div>
         <button
           onClick={openAdd}
-          className="flex items-center gap-2 bg-[#c8a97e] hover:bg-[#b8935f] text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+          className="flex items-center gap-2 bg-ink hover:bg-ink/90 text-paper text-sm font-medium px-4 py-2 rounded-lg transition-colors"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
@@ -162,15 +162,15 @@ export default function ClientsPage() {
       </div>
 
       {/* Table */}
-      <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
+      <div className="bg-paper border border-rule rounded-xl shadow-sm overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center h-48">
-            <div className="w-6 h-6 rounded-full border-2 border-[#c8a97e] border-t-transparent animate-spin" />
+            <div className="w-6 h-6 rounded-full border-2 border-ink border-t-transparent animate-spin" />
           </div>
         ) : clients.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-48 text-center">
-            <p className="text-sm text-gray-400">No clients yet</p>
-            <button onClick={openAdd} className="mt-2 text-sm text-[#c8a97e] hover:underline">
+            <p className="text-sm text-ink-soft">No clients yet</p>
+            <button onClick={openAdd} className="mt-2 text-sm text-ink hover:underline">
               Add your first client
             </button>
           </div>
@@ -178,33 +178,33 @@ export default function ClientsPage() {
           <div className="overflow-x-auto">
           <table className="w-full min-w-[40rem] text-sm">
             <thead>
-              <tr className="border-b border-gray-100 bg-gray-50/60">
-                <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Name</th>
-                <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Company</th>
-                <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Email</th>
-                <th className="text-left px-5 py-3 text-xs font-medium text-gray-400 uppercase tracking-wide">Phone</th>
+              <tr className="border-b border-rule bg-ledger/60">
+                <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Name</th>
+                <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Company</th>
+                <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Email</th>
+                <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Phone</th>
                 <th className="px-5 py-3" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-50">
+            <tbody className="divide-y divide-rule">
               {clients.map((client) => (
-                <tr key={client.id} className="hover:bg-gray-50/60 transition-colors">
-                  <td className="px-5 py-3.5 font-medium text-gray-900">{client.fullName}</td>
-                  <td className="px-5 py-3.5 text-gray-500">{client.company ?? "—"}</td>
-                  <td className="px-5 py-3.5 text-gray-500">{client.email ?? "—"}</td>
-                  <td className="px-5 py-3.5 text-gray-500">{client.phone ?? "—"}</td>
+                <tr key={client.id} className="hover:bg-ledger/60 transition-colors">
+                  <td className="px-5 py-3.5 font-medium text-ink">{client.fullName}</td>
+                  <td className="px-5 py-3.5 text-ink-soft">{client.company ?? "—"}</td>
+                  <td className="px-5 py-3.5 text-ink-soft">{client.email ?? "—"}</td>
+                  <td className="px-5 py-3.5 text-ink-soft">{client.phone ?? "—"}</td>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center justify-end gap-2">
                       <button
                         onClick={() => openEdit(client)}
-                        className="text-xs text-gray-400 hover:text-gray-700 px-2.5 py-1 rounded-md hover:bg-gray-100 transition-colors"
+                        className="text-xs text-ink-soft hover:text-ink px-2.5 py-1 rounded-md hover:bg-ledger transition-colors"
                       >
                         Edit
                       </button>
                       <button
                         onClick={() => setConfirmDelete(client)}
                         disabled={deletingId === client.id}
-                        className="text-xs text-gray-400 hover:text-red-500 px-2.5 py-1 rounded-md hover:bg-red-50 transition-colors disabled:opacity-50"
+                        className="text-xs text-ink-soft hover:text-due px-2.5 py-1 rounded-md hover:bg-due-soft transition-colors disabled:opacity-50"
                       >
                         Delete
                       </button>
@@ -221,19 +221,19 @@ export default function ClientsPage() {
       {/* Pagination */}
       {totalPages > 1 && (
         <div className="flex items-center justify-between">
-          <p className="text-xs text-gray-400">Page {page} of {totalPages}</p>
+          <p className="text-xs text-ink-soft">Page {page} of {totalPages}</p>
           <div className="flex gap-1">
             <button
               onClick={() => load(page - 1)}
               disabled={page <= 1}
-              className="px-3 py-1.5 text-xs font-medium text-gray-500 hover:text-gray-700 bg-white border border-gray-200 rounded-lg transition-colors disabled:opacity-40"
+              className="px-3 py-1.5 text-xs font-medium text-ink-soft hover:text-ink bg-paper border border-rule rounded-lg transition-colors disabled:opacity-40"
             >
               Previous
             </button>
             <button
               onClick={() => load(page + 1)}
               disabled={page >= totalPages}
-              className="px-3 py-1.5 text-xs font-medium text-gray-500 hover:text-gray-700 bg-white border border-gray-200 rounded-lg transition-colors disabled:opacity-40"
+              className="px-3 py-1.5 text-xs font-medium text-ink-soft hover:text-ink bg-paper border border-rule rounded-lg transition-colors disabled:opacity-40"
             >
               Next
             </button>
@@ -266,14 +266,14 @@ export default function ClientsPage() {
               <button
                 type="button"
                 onClick={() => setShowForm(false)}
-                className="px-4 py-2 text-sm text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
+                className="px-4 py-2 text-sm text-ink-soft hover:text-ink hover:bg-ledger rounded-lg transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-2 text-sm font-medium bg-[#c8a97e] hover:bg-[#b8935f] text-white rounded-lg transition-colors disabled:opacity-60"
+                className="px-4 py-2 text-sm font-medium bg-ink hover:bg-ink/90 text-paper rounded-lg transition-colors disabled:opacity-60"
               >
                 {saving ? "Saving…" : editing ? "Save changes" : "Add client"}
               </button>

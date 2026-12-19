@@ -1,15 +1,17 @@
 @import "tailwindcss";
 
-/* Ledger palette — see AUDIT.md "Design" section */
+/* Ledger palette — the values in design/README.md (roadmap 4.1).
+   The green and orange are darker than the first pass, so 13px text on
+   paid-soft / due-soft clears 4.5:1. */
 @theme {
   --color-ink: #1b2550;
   --color-ink-soft: #4a5478;
   --color-ledger: #e9edf4;
   --color-paper: #fbfcfe;
   --color-rule: #c9d3e6;
-  --color-paid: #137a55;
+  --color-paid: #0f6a49;
   --color-paid-soft: #dcefe6;
-  --color-due: #b4541a;
+  --color-due: #9a4512;
   --color-due-soft: #f8e6d8;
   --color-mark: #f3dc6b;
 
