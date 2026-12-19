@@ -268,7 +268,7 @@ await step(page, "create 20 tasks in a row", async () => {
 });
 await dismissToasts(page);
 
-await step(page, "add an expense of 25.5 and check it reads $25.50", async () => {
+await step(page, "add an expense of 25.5 and check it reads 25.50 MAD", async () => {
   await page.getByRole("button", { name: /Expenses \(/ }).click();
   await page.getByRole("button", { name: /^Add Expense$/ }).click();
   await page.getByPlaceholder("Software license").fill("Hosting");
@@ -279,8 +279,8 @@ await step(page, "add an expense of 25.5 and check it reads $25.50", async () =>
   if (!/added/i.test(msg)) throw new Error(`unexpected toast: "${msg || "(none)"}"`);
   await dismissToasts(page);
   const shown = await page.locator("table").innerText();
-  if (!shown.includes("$25.50")) throw new Error(`expected "$25.50" in the table, got: ${shown.replace(/\s+/g, " ").slice(0, 160)}`);
-  return `toast: "${msg}" — displays $25.50`;
+  if (!shown.includes("25.50 MAD")) throw new Error(`expected "25.50 MAD" in the table, got: ${shown.replace(/\s+/g, " ").slice(0, 160)}`);
+  return `toast: "${msg}" — displays 25.50 MAD`;
 });
 await dismissToasts(page);
 
@@ -316,12 +316,12 @@ await step(page, "create an invoice for the project", async () => {
   await dismissToasts(page);
   // The page refreshes its list after saving without awaiting it, so wait for
   // the row rather than reading the body mid-refetch.
-  await page.waitForSelector("text=$51.00", { timeout: 10000 });
+  await page.waitForSelector("text=51.00 MAD", { timeout: 10000 });
   invoicePath = await page
     .locator('a[href^="/invoices/"]')
     .first()
     .getAttribute("href");
-  return `toast: "${msg}" — total shows $51.00`;
+  return `toast: "${msg}" — total shows 51.00 MAD`;
 });
 
 // ---------------------------------------------------------------- 3.6
@@ -343,7 +343,7 @@ async function earnedTotal(page) {
     .filter({ has: page.getByText(/^(Revenue|Earned.*)$/i) })
     .last();
   const text = await card.innerText();
-  const amount = text.match(/\$([\d,]+\.\d{2})/);
+  const amount = text.match(/([\d,]+\.\d{2})\s*MAD/);
   if (!amount) throw new Error(`no amount on the paid-invoice card: "${text.replace(/\s+/g, " ")}"`);
   return parseFloat(amount[1].replace(/,/g, ""));
 }
@@ -366,8 +366,8 @@ await step(page, "mark an invoice as sent, then paid, and see it on the dashboar
   await dismissToasts(page);
 
   // Open it: a draft offers "Mark as sent" and nothing else.
-  await page.waitForSelector("text=$120.00", { timeout: 10000 });
-  const row = page.locator("tr", { hasText: "$120.00" }).first();
+  await page.waitForSelector("text=120.00 MAD", { timeout: 10000 });
+  const row = page.locator("tr", { hasText: "120.00 MAD" }).first();
   await row.locator('a[href^="/invoices/"]').first().click();
   await page.waitForURL(/\/invoices\/[0-9a-f-]{36}$/, { timeout: 10000 });
   const draftPath = new URL(page.url()).pathname;
@@ -707,7 +707,7 @@ await step(page, "every form control has a label linked to it", async () => {
   for (const line of [1, 2]) {
     await page.getByLabel(`Description, line ${line} *`, { exact: true }).fill("   ");
     await page.getByLabel(`Quantity, line ${line} *`, { exact: true }).fill("1");
-    await page.getByLabel(`Unit price, line ${line} *`, { exact: true }).fill("10");
+    await page.getByLabel(`Unit price (MAD), line ${line} *`, { exact: true }).fill("10");
   }
   await page.getByRole("button", { name: /^Create invoice$/ }).click();
   const errToast = await toast(page);
@@ -724,6 +724,54 @@ await step(page, "every form control has a label linked to it", async () => {
   await page.getByRole("button", { name: /^Cancel$/ }).click();
 
   return `${summary.join(", ")} controls, all named and reachable by getByLabel; the line-item error is wired with aria-describedby`;
+});
+await dismissToasts(page);
+
+// ---------------------------------------------------------------- 3.9
+// Every amount is MAD now, through the one formatMoney() helper: no page may
+// still print a dollar sign.
+
+await step(page, "every page shows MAD and no dollar sign", async () => {
+  const pages = [
+    ["dashboard", `${WEB}/dashboard`],
+    ["clients", `${WEB}/clients`],
+    ["projects", `${WEB}/projects`],
+    ["project", `${WEB}${projectPath}`],
+    ["invoices", `${WEB}/invoices`],
+    ["invoice", `${WEB}${invoicePath}`],
+    ["print view", `${WEB}${invoicePath}/print`],
+  ];
+
+  const withMoney = [];
+  for (const [name, url] of pages) {
+    await openPage(page, url);
+    await dismissToasts(page);
+    await hideDevOverlay(page);
+    const text = await page.evaluate(() => document.body.innerText);
+    if (text.includes("$")) {
+      const line = text.split("\n").find((l) => l.includes("$")) ?? "";
+      throw new Error(`${name} still shows a dollar sign: "${line.trim().slice(0, 80)}"`);
+    }
+    if (/\d+\.\d{2}\s*MAD/.test(text)) withMoney.push(name);
+  }
+
+  // The money that is on screen is formatted, not raw: two decimals, a
+  // thousands separator over 999, and MAD after the amount.
+  await openPage(page, `${WEB}${invoicePath}`);
+  await dismissToasts(page);
+  const invoiceText = await page.evaluate(() => document.body.innerText);
+  if (!/\b51\.00 MAD\b/.test(invoiceText)) {
+    throw new Error(`the invoice total is not "51.00 MAD": ${invoiceText.replace(/\s+/g, " ").slice(0, 160)}`);
+  }
+
+  // And the money inputs say which currency they want.
+  await openPage(page, `${WEB}/projects`);
+  await dismissToasts(page);
+  await page.getByRole("button", { name: /^New Project$/ }).click();
+  await page.getByLabel("Budget (MAD)", { exact: true }).waitFor({ timeout: 5000 });
+  await page.getByRole("button", { name: /^Cancel$/ }).click();
+
+  return `no "$" on ${pages.length} pages, amounts read "51.00 MAD" on ${withMoney.join(", ")}, Budget (MAD) on the project form`;
 });
 await dismissToasts(page);
 

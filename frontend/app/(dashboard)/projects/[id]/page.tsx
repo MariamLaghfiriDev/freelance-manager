@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
-import { formatMoney } from "@/lib/format";
+import { CURRENCY, formatMoney } from "@/lib/format";
 import { stripEmpty } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -502,7 +502,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
           <form onSubmit={handleExpenseSubmit} className="space-y-4">
             <Field label="Description" value={expenseForm.description} onChange={(v) => setExpenseForm((p) => ({ ...p, description: v }))} required placeholder="Software license" />
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Amount ($)" value={expenseForm.amount} onChange={(v) => setExpenseForm((p) => ({ ...p, amount: v }))} type="number" required placeholder="0" />
+              <Field label={`Amount (${CURRENCY})`} value={expenseForm.amount} onChange={(v) => setExpenseForm((p) => ({ ...p, amount: v }))} type="number" required placeholder="0" />
               <Field label="Date" value={expenseForm.date} onChange={(v) => setExpenseForm((p) => ({ ...p, date: v }))} type="date" required />
             </div>
             <Field label="Category" value={expenseForm.category} onChange={(v) => setExpenseForm((p) => ({ ...p, category: v }))} placeholder="e.g. Software, Travel" />

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
-import { formatMoney } from "@/lib/format";
+import { CURRENCY, formatMoney } from "@/lib/format";
 import { stripEmpty } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -333,7 +333,7 @@ export default function ProjectsPage() {
               <Field label="End date" value={form.endDate} onChange={f("endDate")} type="date" />
             </div>
 
-            <Field label="Budget ($)" value={form.budget} onChange={f("budget")} type="number" placeholder="0" />
+            <Field label={`Budget (${CURRENCY})`} value={form.budget} onChange={f("budget")} type="number" placeholder="0" />
 
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 text-sm text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors">Cancel</button>

@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
-import { formatMoney } from "@/lib/format";
+import { CURRENCY, formatMoney } from "@/lib/format";
 import { stripEmpty } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -343,7 +343,7 @@ export default function InvoicesPage() {
                 <div className="grid min-w-[26rem] grid-cols-12 gap-0 bg-gray-50 px-3 py-2 border-b border-gray-100 text-xs font-medium text-gray-400 uppercase tracking-wide">
                   <span className="col-span-6">Description<span className="text-red-400"> *</span></span>
                   <span className="col-span-2 text-center">Qty<span className="text-red-400"> *</span></span>
-                  <span className="col-span-3 text-right">Unit price<span className="text-red-400"> *</span></span>
+                  <span className="col-span-3 text-right">Unit price ({CURRENCY})<span className="text-red-400"> *</span></span>
                   <span className="col-span-1" />
                 </div>
                 {items.map((item, idx) => (
@@ -369,7 +369,7 @@ export default function InvoicesPage() {
                     </div>
                     <div className="col-span-3 border-r border-gray-100">
                       <label htmlFor={`${itemsId}-${idx}-unitPrice`} className="sr-only">
-                        Unit price, line {idx + 1} *
+                        Unit price ({CURRENCY}), line {idx + 1} *
                       </label>
                       <input id={`${itemsId}-${idx}-unitPrice`} type="number" min="0.01" step="0.01" required value={item.unitPrice} onChange={(e) => updateItem(idx, "unitPrice", e.target.value)}
                         aria-invalid={itemsError ? true : undefined}
