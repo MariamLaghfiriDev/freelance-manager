@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
@@ -8,6 +8,7 @@ import { formatMoney } from "@/lib/format";
 import { stripEmpty } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Field, SelectField, TextareaField } from "@/components/form-fields";
 
 interface Client { id: string; fullName: string; }
 interface Project { id: string; title: string; }
@@ -73,6 +74,11 @@ export default function InvoicesPage() {
     clientId: "", projectId: "", dueDate: "", status: "draft", notes: "",
   });
   const [items, setItems] = useState<InvoiceItem[]>([{ ...EMPTY_ITEM }]);
+  // The line items are a grid, not separate fields, so their validation
+  // message belongs to the whole block; every row input points at it.
+  const [itemsError, setItemsError] = useState("");
+  const itemsId = useId();
+  const itemsErrorId = `${itemsId}-error`;
 
   async function load(p = page, status = filter) {
     try {
@@ -107,6 +113,7 @@ export default function InvoicesPage() {
     setEditing(null);
     setForm({ clientId: "", projectId: "", dueDate: "", status: "draft", notes: "" });
     setItems([{ ...EMPTY_ITEM }]);
+    setItemsError("");
     setShowForm(true);
   }
 
@@ -120,10 +127,12 @@ export default function InvoicesPage() {
       notes: inv.notes ?? "",
     });
     setItems(inv.items.length > 0 ? inv.items.map((i) => ({ description: i.description, quantity: i.quantity, unitPrice: i.unitPrice })) : [{ ...EMPTY_ITEM }]);
+    setItemsError("");
     setShowForm(true);
   }
 
   function updateItem(idx: number, key: keyof InvoiceItem, val: string) {
+    setItemsError("");
     setItems((prev) => prev.map((item, i) => {
       if (i !== idx) return item;
       if (key === "description") return { ...item, description: val };
@@ -144,12 +153,23 @@ export default function InvoicesPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (items.length === 0) return toast.error("An invoice needs at least one line");
-    if (items.some((i) => !i.description)) return toast.error("All items need a description");
-    if (items.some((i) => !Number.isInteger(i.quantity) || i.quantity < 1))
-      return toast.error("Quantity must be a whole number, 1 or more");
-    if (items.some((i) => !(i.unitPrice > 0)))
-      return toast.error("Unit price must be greater than 0");
+    const itemsProblem =
+      items.length === 0
+        ? "An invoice needs at least one line"
+        : items.some((i) => !i.description.trim())
+          ? "All items need a description"
+          : items.some((i) => !Number.isInteger(i.quantity) || i.quantity < 1)
+            ? "Quantity must be a whole number, 1 or more"
+            : items.some((i) => !(i.unitPrice > 0))
+              ? "Unit price must be greater than 0"
+              : "";
+    if (itemsProblem) {
+      // Both: the toast is what you notice, the inline message is what a
+      // screen reader reads out of the field it belongs to.
+      setItemsError(itemsProblem);
+      return toast.error(itemsProblem);
+    }
+    setItemsError("");
     setSaving(true);
     const payload = {
       ...stripEmpty({
@@ -298,66 +318,67 @@ export default function InvoicesPage() {
         <Modal title={editing ? `Edit ${editing.invoiceNumber}` : "New Invoice"} onClose={() => setShowForm(false)}>
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label className="block text-[13px] font-medium text-gray-600">Client <span className="text-red-400">*</span></label>
-                <select required value={form.clientId} onChange={(e) => setForm((p) => ({ ...p, clientId: e.target.value }))}
-                  className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition">
-                  <option value="">Select client…</option>
-                  {clients.map((c) => <option key={c.id} value={c.id}>{c.fullName}</option>)}
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-[13px] font-medium text-gray-600">Project</label>
-                <select value={form.projectId} onChange={(e) => setForm((p) => ({ ...p, projectId: e.target.value }))}
-                  className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition">
-                  <option value="">None</option>
-                  {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
-                </select>
-              </div>
+              <SelectField label="Client" value={form.clientId} onChange={(v) => setForm((p) => ({ ...p, clientId: v }))} required>
+                <option value="">Select client…</option>
+                {clients.map((c) => <option key={c.id} value={c.id}>{c.fullName}</option>)}
+              </SelectField>
+              <SelectField label="Project" value={form.projectId} onChange={(v) => setForm((p) => ({ ...p, projectId: v }))}>
+                <option value="">None</option>
+                {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+              </SelectField>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label className="block text-[13px] font-medium text-gray-600">Due date <span className="text-red-400">*</span></label>
-                <input type="date" required value={form.dueDate} onChange={(e) => setForm((p) => ({ ...p, dueDate: e.target.value }))}
-                  className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition" />
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-[13px] font-medium text-gray-600">Status</label>
-                <select value={form.status} onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
-                  className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition">
-                  {STATUSES.filter((s) => s !== "all").map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
-                </select>
-              </div>
+              <Field label="Due date" type="date" required value={form.dueDate} onChange={(v) => setForm((p) => ({ ...p, dueDate: v }))} />
+              <SelectField label="Status" value={form.status} onChange={(v) => setForm((p) => ({ ...p, status: v }))}>
+                {STATUSES.filter((s) => s !== "all").map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
+              </SelectField>
             </div>
 
-            {/* Items */}
+            {/* Items. Each cell gets its own hidden label: the column headers
+                below are decoration, and a row has no other name to go by. */}
             <div className="space-y-2">
-              <label className="block text-[13px] font-medium text-gray-600">Line items</label>
+              <span className="block text-[13px] font-medium text-gray-600">Line items</span>
               <div className="overflow-x-auto rounded-lg border border-gray-200">
                 <div className="grid min-w-[26rem] grid-cols-12 gap-0 bg-gray-50 px-3 py-2 border-b border-gray-100 text-xs font-medium text-gray-400 uppercase tracking-wide">
-                  <span className="col-span-6">Description</span>
-                  <span className="col-span-2 text-center">Qty</span>
-                  <span className="col-span-3 text-right">Unit price</span>
+                  <span className="col-span-6">Description<span className="text-red-400"> *</span></span>
+                  <span className="col-span-2 text-center">Qty<span className="text-red-400"> *</span></span>
+                  <span className="col-span-3 text-right">Unit price<span className="text-red-400"> *</span></span>
                   <span className="col-span-1" />
                 </div>
                 {items.map((item, idx) => (
                   <div key={idx} className="grid min-w-[26rem] grid-cols-12 gap-0 items-center border-b border-gray-50 last:border-0">
                     <div className="col-span-6 border-r border-gray-100">
-                      <input value={item.description} onChange={(e) => updateItem(idx, "description", e.target.value)}
+                      <label htmlFor={`${itemsId}-${idx}-description`} className="sr-only">
+                        Description, line {idx + 1} *
+                      </label>
+                      <input id={`${itemsId}-${idx}-description`} value={item.description} onChange={(e) => updateItem(idx, "description", e.target.value)}
                         placeholder="Service description" required
+                        aria-invalid={itemsError ? true : undefined}
+                        aria-describedby={itemsError ? itemsErrorId : undefined}
                         className="w-full px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:bg-[#c8a97e]/5 transition" />
                     </div>
                     <div className="col-span-2 border-r border-gray-100">
-                      <input type="number" min={1} step="1" value={item.quantity} onChange={(e) => updateItem(idx, "quantity", e.target.value)}
+                      <label htmlFor={`${itemsId}-${idx}-quantity`} className="sr-only">
+                        Quantity, line {idx + 1} *
+                      </label>
+                      <input id={`${itemsId}-${idx}-quantity`} type="number" min={1} step="1" required value={item.quantity} onChange={(e) => updateItem(idx, "quantity", e.target.value)}
+                        aria-invalid={itemsError ? true : undefined}
+                        aria-describedby={itemsError ? itemsErrorId : undefined}
                         className="w-full px-3 py-2.5 text-sm text-gray-900 text-center outline-none focus:bg-[#c8a97e]/5 transition" />
                     </div>
                     <div className="col-span-3 border-r border-gray-100">
-                      <input type="number" min="0.01" step="0.01" value={item.unitPrice} onChange={(e) => updateItem(idx, "unitPrice", e.target.value)}
+                      <label htmlFor={`${itemsId}-${idx}-unitPrice`} className="sr-only">
+                        Unit price, line {idx + 1} *
+                      </label>
+                      <input id={`${itemsId}-${idx}-unitPrice`} type="number" min="0.01" step="0.01" required value={item.unitPrice} onChange={(e) => updateItem(idx, "unitPrice", e.target.value)}
+                        aria-invalid={itemsError ? true : undefined}
+                        aria-describedby={itemsError ? itemsErrorId : undefined}
                         className="w-full px-3 py-2.5 text-sm text-gray-900 text-right outline-none focus:bg-[#c8a97e]/5 transition" />
                     </div>
                     <div className="col-span-1 flex justify-center">
                       <button type="button" onClick={() => removeItem(idx)} disabled={items.length === 1}
+                        aria-label={`Remove line ${idx + 1}`}
                         className="p-1 text-gray-300 hover:text-red-400 transition-colors disabled:opacity-30">
                         <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -367,6 +388,9 @@ export default function InvoicesPage() {
                   </div>
                 ))}
               </div>
+              {itemsError && (
+                <p id={itemsErrorId} className="text-xs text-due">{itemsError}</p>
+              )}
               <div className="flex items-center justify-between">
                 <button type="button" onClick={addItem} className="text-xs text-[#c8a97e] hover:text-[#b8935f] font-medium transition-colors">
                   + Add line item
@@ -377,12 +401,13 @@ export default function InvoicesPage() {
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-[13px] font-medium text-gray-600">Notes</label>
-              <textarea value={form.notes} onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))} rows={2}
-                placeholder="Payment terms, bank details…"
-                className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition resize-none" />
-            </div>
+            <TextareaField
+              label="Notes"
+              value={form.notes}
+              onChange={(v) => setForm((p) => ({ ...p, notes: v }))}
+              rows={2}
+              placeholder="Payment terms, bank details…"
+            />
 
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 text-sm text-gray-500 hover:bg-gray-100 rounded-lg transition-colors">Cancel</button>

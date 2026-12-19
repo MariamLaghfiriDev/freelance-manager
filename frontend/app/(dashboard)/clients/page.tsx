@@ -6,6 +6,7 @@ import toast from "react-hot-toast";
 import { stripEmpty } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Field, TextareaField } from "@/components/form-fields";
 
 interface Client {
   id: string;
@@ -48,38 +49,6 @@ function Modal({
         </div>
         <div className="px-6 py-5">{children}</div>
       </div>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  value,
-  onChange,
-  type = "text",
-  required,
-  placeholder,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  type?: string;
-  required?: boolean;
-  placeholder?: string;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <label className="block text-[13px] font-medium text-gray-600">
-        {label} {required && <span className="text-red-400">*</span>}
-      </label>
-      <input
-        type={type}
-        required={required}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition"
-      />
     </div>
   );
 }
@@ -283,16 +252,13 @@ export default function ClientsPage() {
             </div>
             <Field label="Company" value={form.company ?? ""} onChange={f("company")} placeholder="Acme Inc." />
             <Field label="Address" value={form.address ?? ""} onChange={f("address")} placeholder="123 Main St" />
-            <div className="space-y-1.5">
-              <label className="block text-[13px] font-medium text-gray-600">Notes</label>
-              <textarea
-                value={form.notes ?? ""}
-                onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
-                rows={3}
-                placeholder="Any additional notes…"
-                className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition resize-none"
-              />
-            </div>
+            <TextareaField
+              label="Notes"
+              value={form.notes ?? ""}
+              onChange={f("notes")}
+              rows={3}
+              placeholder="Any additional notes…"
+            />
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"

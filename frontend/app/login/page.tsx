@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
@@ -12,6 +12,8 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const emailId = useId();
+  const passwordId = useId();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -47,10 +49,11 @@ export default function LoginPage() {
         <div className="bg-white rounded-2xl shadow-md border border-gray-100 px-8 py-8 space-y-5">
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-1.5">
-              <label className="block text-[13px] font-medium text-gray-600">
-                Email address
+              <label htmlFor={emailId} className="block text-[13px] font-medium text-gray-600">
+                Email address <span className="text-red-400">*</span>
               </label>
               <input
+                id={emailId}
                 type="email"
                 required
                 value={email}
@@ -61,10 +64,11 @@ export default function LoginPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-[13px] font-medium text-gray-600">
-                Password
+              <label htmlFor={passwordId} className="block text-[13px] font-medium text-gray-600">
+                Password <span className="text-red-400">*</span>
               </label>
               <input
+                id={passwordId}
                 type="password"
                 required
                 value={password}

@@ -8,6 +8,7 @@ import { formatMoney } from "@/lib/format";
 import { stripEmpty } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Field, SelectField, TextareaField } from "@/components/form-fields";
 
 interface Client { id: string; fullName: string; }
 interface Project {
@@ -48,24 +49,6 @@ const EMPTY = {
   budget: "",
   clientId: "",
 };
-
-function Field({ label, value, onChange, type = "text", required, placeholder }: {
-  label: string; value: string; onChange: (v: string) => void;
-  type?: string; required?: boolean; placeholder?: string;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <label className="block text-[13px] font-medium text-gray-600">
-        {label}{required && <span className="text-red-400"> *</span>}
-      </label>
-      <input
-        type={type} required={required} value={value}
-        onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
-        className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition"
-      />
-    </div>
-  );
-}
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
@@ -326,42 +309,24 @@ export default function ProjectsPage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <Field label="Title" value={form.title} onChange={f("title")} required placeholder="Website redesign" />
 
-            <div className="space-y-1.5">
-              <label className="block text-[13px] font-medium text-gray-600">Client <span className="text-red-400">*</span></label>
-              <select
-                required
-                value={form.clientId}
-                onChange={(e) => setForm((p) => ({ ...p, clientId: e.target.value }))}
-                className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition"
-              >
-                <option value="">Select a client…</option>
-                {clients.map((c) => <option key={c.id} value={c.id}>{c.fullName}</option>)}
-              </select>
-            </div>
+            <SelectField label="Client" value={form.clientId} onChange={f("clientId")} required>
+              <option value="">Select a client…</option>
+              {clients.map((c) => <option key={c.id} value={c.id}>{c.fullName}</option>)}
+            </SelectField>
 
-            <div className="space-y-1.5">
-              <label className="block text-[13px] font-medium text-gray-600">Status</label>
-              <select
-                value={form.status}
-                onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
-                className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition"
-              >
-                {STATUSES.filter((s) => s !== "all").map((s) => (
-                  <option key={s} value={s}>{STATUS_LABELS[s]}</option>
-                ))}
-              </select>
-            </div>
+            <SelectField label="Status" value={form.status} onChange={f("status")}>
+              {STATUSES.filter((s) => s !== "all").map((s) => (
+                <option key={s} value={s}>{STATUS_LABELS[s]}</option>
+              ))}
+            </SelectField>
 
-            <div className="space-y-1.5">
-              <label className="block text-[13px] font-medium text-gray-600">Description</label>
-              <textarea
-                value={form.description}
-                onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-                rows={3}
-                placeholder="Project details…"
-                className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition resize-none"
-              />
-            </div>
+            <TextareaField
+              label="Description"
+              value={form.description}
+              onChange={f("description")}
+              rows={3}
+              placeholder="Project details…"
+            />
 
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Start date" value={form.startDate} onChange={f("startDate")} type="date" />

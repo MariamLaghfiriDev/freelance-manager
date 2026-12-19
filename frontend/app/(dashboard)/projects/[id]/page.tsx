@@ -8,6 +8,7 @@ import { formatMoney } from "@/lib/format";
 import { stripEmpty } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Field, SelectField, TextareaField } from "@/components/form-fields";
 
 interface Project {
   id: string;
@@ -67,24 +68,6 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
         </div>
         <div className="px-6 py-5">{children}</div>
       </div>
-    </div>
-  );
-}
-
-function Field({ label, value, onChange, type = "text", required, placeholder }: {
-  label: string; value: string; onChange: (v: string) => void;
-  type?: string; required?: boolean; placeholder?: string;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <label className="block text-[13px] font-medium text-gray-600">
-        {label}{required && <span className="text-red-400"> *</span>}
-      </label>
-      <input
-        type={type} required={required} value={value}
-        onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
-        className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition"
-      />
     </div>
   );
 }
@@ -492,19 +475,17 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
         <Modal title={editingTask ? "Edit Task" : "Add Task"} onClose={() => setShowTaskForm(false)}>
           <form onSubmit={handleTaskSubmit} className="space-y-4">
             <Field label="Title" value={taskForm.title} onChange={(v) => setTaskForm((p) => ({ ...p, title: v }))} required placeholder="Task name" />
-            <div className="space-y-1.5">
-              <label className="block text-[13px] font-medium text-gray-600">Status</label>
-              <select value={taskForm.status} onChange={(e) => setTaskForm((p) => ({ ...p, status: e.target.value }))}
-                className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition">
-                {TASK_STATUSES.map((s) => <option key={s} value={s}>{TASK_LABELS[s]}</option>)}
-              </select>
-            </div>
+            <SelectField label="Status" value={taskForm.status} onChange={(v) => setTaskForm((p) => ({ ...p, status: v }))}>
+              {TASK_STATUSES.map((s) => <option key={s} value={s}>{TASK_LABELS[s]}</option>)}
+            </SelectField>
             <Field label="Due date" value={taskForm.dueDate} onChange={(v) => setTaskForm((p) => ({ ...p, dueDate: v }))} type="date" />
-            <div className="space-y-1.5">
-              <label className="block text-[13px] font-medium text-gray-600">Description</label>
-              <textarea value={taskForm.description} onChange={(e) => setTaskForm((p) => ({ ...p, description: e.target.value }))} rows={2} placeholder="Optional details…"
-                className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:bg-white focus:border-[#c8a97e] focus:ring-2 focus:ring-[#c8a97e]/20 transition resize-none" />
-            </div>
+            <TextareaField
+              label="Description"
+              value={taskForm.description}
+              onChange={(v) => setTaskForm((p) => ({ ...p, description: v }))}
+              rows={2}
+              placeholder="Optional details…"
+            />
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setShowTaskForm(false)} className="px-4 py-2 text-sm text-gray-500 hover:bg-gray-100 rounded-lg transition-colors">Cancel</button>
               <button type="submit" disabled={savingTask} className="px-4 py-2 text-sm font-medium bg-[#c8a97e] hover:bg-[#b8935f] text-white rounded-lg transition-colors disabled:opacity-60">

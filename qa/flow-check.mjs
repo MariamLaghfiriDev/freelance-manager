@@ -556,6 +556,177 @@ await step(page, "deleting asks first: Cancel keeps the item, Delete removes it"
 });
 await dismissToasts(page);
 
+// ---------------------------------------------------------------- 3.8
+// Every control in every form has a real label: an id with a matching
+// htmlFor (or a hidden label where the grid gives a cell no other name).
+
+/**
+ * Each control in the open form, with the name a screen reader would read:
+ * aria-label, then aria-labelledby, then a label[for], then a wrapping
+ * label. Returns "" when the control has no name at all, which is the
+ * failure this step is looking for.
+ */
+async function formControls(page) {
+  return page.evaluate(() => {
+    const forms = [...document.querySelectorAll("form")];
+    const form = forms[forms.length - 1];
+    if (!form) throw new Error("no form on the page");
+    const text = (el) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
+    return [...form.querySelectorAll("input, select, textarea")].map((el) => {
+      const labelledBy = (el.getAttribute("aria-labelledby") ?? "")
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((id) => text(document.getElementById(id)))
+        .join(" ")
+        .trim();
+      const forLabel = el.id
+        ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`)
+        : null;
+      const name =
+        el.getAttribute("aria-label")?.trim() ||
+        labelledBy ||
+        text(forLabel) ||
+        text(el.closest("label")) ||
+        "";
+      const describedBy = (el.getAttribute("aria-describedby") ?? "")
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((id) => text(document.getElementById(id)))
+        .filter(Boolean);
+      return {
+        tag: el.tagName.toLowerCase(),
+        type: el.getAttribute("type") ?? "",
+        id: el.id,
+        name,
+        required: el.required,
+        describedBy,
+      };
+    });
+  });
+}
+
+/** Fail unless every control is named, and Playwright can find it by that name. */
+async function checkLabels(page, formName) {
+  const controls = await formControls(page);
+  if (!controls.length) throw new Error(`${formName}: no controls found`);
+
+  const nameless = controls.filter((c) => !c.name);
+  if (nameless.length) {
+    throw new Error(
+      `${formName}: ${nameless.length} control(s) with no label: ` +
+        nameless.map((c) => `${c.tag}${c.type ? `[${c.type}]` : ""}`).join(", "),
+    );
+  }
+  const unlinked = controls.filter((c) => !c.id);
+  if (unlinked.length) {
+    throw new Error(`${formName}: ${unlinked.length} control(s) with no id`);
+  }
+
+  // The name is the one a test (or a screen reader user) would reach for.
+  for (const c of controls) {
+    const found = await page.getByLabel(c.name, { exact: true }).count();
+    if (!found) {
+      throw new Error(`${formName}: getByLabel("${c.name}") found nothing`);
+    }
+  }
+  return controls;
+}
+
+await step(page, "every form control has a label linked to it", async () => {
+  const summary = [];
+
+  // Clients: the add form.
+  await openPage(page, `${WEB}/clients`);
+  await dismissToasts(page);
+  await page.getByRole("button", { name: /^Add Client$/ }).click();
+  let controls = await checkLabels(page, "client form");
+  summary.push(`client ${controls.length}`);
+  await page.getByRole("button", { name: /^Cancel$/ }).click();
+
+  // Projects: the new-project form, with its selects and textarea.
+  await openPage(page, `${WEB}/projects`);
+  await dismissToasts(page);
+  await page.getByRole("button", { name: /^New Project$/ }).click();
+  controls = await checkLabels(page, "project form");
+  if (!controls.some((c) => c.tag === "select" && c.name.startsWith("Client"))) {
+    throw new Error("the project form has no labelled Client select");
+  }
+  summary.push(`project ${controls.length}`);
+  await page.getByRole("button", { name: /^Cancel$/ }).click();
+
+  // The project page: its status select, then the task and expense forms.
+  await openPage(page, `${WEB}${projectPath}`);
+  await dismissToasts(page);
+  const statusName = await page.evaluate(() => {
+    const el = document.getElementById("project-status");
+    const label = document.querySelector('label[for="project-status"]');
+    return el && label ? label.textContent.trim() : "";
+  });
+  if (statusName !== "Status") {
+    throw new Error(`the project status select is labelled "${statusName}"`);
+  }
+  await page.getByRole("button", { name: /^Add Task$/ }).click();
+  controls = await checkLabels(page, "task form");
+  summary.push(`task ${controls.length}`);
+  await page.getByRole("button", { name: /^Cancel$/ }).click();
+
+  await page.getByRole("button", { name: /Expenses \(/ }).click();
+  await page.getByRole("button", { name: /^Add Expense$/ }).click();
+  controls = await checkLabels(page, "expense form");
+  if (!controls.filter((c) => c.required).length) {
+    throw new Error("nothing in the expense form is marked required");
+  }
+  summary.push(`expense ${controls.length}`);
+  await page.getByRole("button", { name: /^Cancel$/ }).click();
+
+  // Invoices: the line items are the hard case — a grid of unlabelled cells
+  // before 3.8, each with its own hidden label now.
+  await openPage(page, `${WEB}/invoices`);
+  await dismissToasts(page);
+  await page.getByRole("button", { name: /^New Invoice$/ }).click();
+  await page.getByRole("button", { name: /^\+ Add line item$/ }).click();
+  controls = await checkLabels(page, "invoice form");
+  const lineNames = controls.map((c) => c.name).filter((n) => /line \d/.test(n));
+  if (lineNames.length !== 6) {
+    throw new Error(`2 line items should give 6 named cells, got ${lineNames.length}: ${lineNames.join(", ")}`);
+  }
+  if (new Set(lineNames).size !== lineNames.length) {
+    throw new Error(`the line items share labels: ${lineNames.join(", ")}`);
+  }
+  summary.push(`invoice ${controls.length} (${lineNames.length} line cells)`);
+
+  // A field-level error is announced through the field, not only as a toast.
+  // `required` already stops an empty description, and the browser's own
+  // bubble never reaches our handler — so use the case it lets through: a
+  // description of nothing but spaces.
+  await page.locator("select").first().selectOption({ label: clientName });
+  await page.locator('input[type="date"]').first().fill("2026-12-31");
+  // Everything else has to satisfy the browser's own rules first (a unit
+  // price of 0 fails min="0.01" and the form never submits), so fill the
+  // numbers through the new labels and leave only the descriptions blank.
+  for (const line of [1, 2]) {
+    await page.getByLabel(`Description, line ${line} *`, { exact: true }).fill("   ");
+    await page.getByLabel(`Quantity, line ${line} *`, { exact: true }).fill("1");
+    await page.getByLabel(`Unit price, line ${line} *`, { exact: true }).fill("10");
+  }
+  await page.getByRole("button", { name: /^Create invoice$/ }).click();
+  const errToast = await toast(page);
+  if (!/description/i.test(errToast)) {
+    throw new Error(`expected the empty-description error, got: "${errToast || "(none)"}"`);
+  }
+  await dismissToasts(page);
+  const described = (await formControls(page)).filter((c) =>
+    c.describedBy.some((d) => /need a description/i.test(d)),
+  );
+  if (described.length !== 6) {
+    throw new Error(`${described.length} line cells point at the error message, expected 6`);
+  }
+  await page.getByRole("button", { name: /^Cancel$/ }).click();
+
+  return `${summary.join(", ")} controls, all named and reachable by getByLabel; the line-item error is wired with aria-describedby`;
+});
+await dismissToasts(page);
+
 // ------------------------------------------------------------ 3.4 and 4.2
 // Phones: nothing may scroll sideways at 390px, and the tab bar replaces the
 // navigation that the top bar carries from `md` up.

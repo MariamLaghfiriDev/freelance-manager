@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
@@ -14,6 +14,9 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const nameId = useId();
+  const emailId = useId();
+  const passwordId = useId();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -51,10 +54,11 @@ export default function RegisterPage() {
         <div className="bg-white rounded-2xl shadow-md border border-gray-100 px-8 py-8">
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-1.5">
-              <label className="block text-[13px] font-medium text-gray-600">
-                Full name
+              <label htmlFor={nameId} className="block text-[13px] font-medium text-gray-600">
+                Full name <span className="text-red-400">*</span>
               </label>
               <input
+                id={nameId}
                 type="text"
                 required
                 value={fullName}
@@ -65,10 +69,11 @@ export default function RegisterPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-[13px] font-medium text-gray-600">
-                Email address
+              <label htmlFor={emailId} className="block text-[13px] font-medium text-gray-600">
+                Email address <span className="text-red-400">*</span>
               </label>
               <input
+                id={emailId}
                 type="email"
                 required
                 value={email}
@@ -79,10 +84,11 @@ export default function RegisterPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-[13px] font-medium text-gray-600">
-                Password
+              <label htmlFor={passwordId} className="block text-[13px] font-medium text-gray-600">
+                Password <span className="text-red-400">*</span>
               </label>
               <input
+                id={passwordId}
                 type="password"
                 required
                 minLength={8}
