@@ -7,6 +7,7 @@ import toast from "react-hot-toast";
 import { formatMoney } from "@/lib/format";
 import { stripEmpty } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 interface Project {
   id: string;
@@ -106,6 +107,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
   const [taskForm, setTaskForm] = useState({ title: "", description: "", status: "todo", dueDate: "" });
   const [savingTask, setSavingTask] = useState(false);
   const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null);
+  const [confirmDeleteTask, setConfirmDeleteTask] = useState<Task | null>(null);
 
   // Expense form
   const [showExpenseForm, setShowExpenseForm] = useState(false);
@@ -113,6 +115,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
   const [expenseForm, setExpenseForm] = useState({ description: "", amount: "", date: "", category: "" });
   const [savingExpense, setSavingExpense] = useState(false);
   const [deletingExpenseId, setDeletingExpenseId] = useState<string | null>(null);
+  const [confirmDeleteExpense, setConfirmDeleteExpense] = useState<Expense | null>(null);
 
   useEffect(() => {
     params.then(({ id }) => setId(id));
@@ -187,12 +190,13 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
     finally { setSavingTask(false); }
   }
 
-  async function handleDeleteTask(taskId: string) {
+  async function handleDeleteTask(task: Task) {
     if (!id) return;
-    setDeletingTaskId(taskId);
+    setDeletingTaskId(task.id);
     try {
-      await api.delete(`/projects/${id}/tasks/${taskId}`);
-      setTasks((prev) => prev.filter((t) => t.id !== taskId));
+      await api.delete(`/projects/${id}/tasks/${task.id}`);
+      setTasks((prev) => prev.filter((t) => t.id !== task.id));
+      setConfirmDeleteTask(null);
       toast.success("Task deleted");
     } catch (err) { showApiError(err, "Failed to delete task"); }
     finally { setDeletingTaskId(null); }
@@ -230,12 +234,13 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
     finally { setSavingExpense(false); }
   }
 
-  async function handleDeleteExpense(expId: string) {
+  async function handleDeleteExpense(expense: Expense) {
     if (!id) return;
-    setDeletingExpenseId(expId);
+    setDeletingExpenseId(expense.id);
     try {
-      await api.delete(`/projects/${id}/expenses/${expId}`);
-      setExpenses((prev) => prev.filter((ex) => ex.id !== expId));
+      await api.delete(`/projects/${id}/expenses/${expense.id}`);
+      setExpenses((prev) => prev.filter((ex) => ex.id !== expense.id));
+      setConfirmDeleteExpense(null);
       toast.success("Expense deleted");
     } catch (err) { showApiError(err, "Failed to delete expense"); }
     finally { setDeletingExpenseId(null); }
@@ -387,8 +392,8 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
                     <td className="px-5 py-3.5">
                       <div className="flex items-center justify-end gap-2">
                         <button onClick={() => openEditTask(t)} className="text-xs text-gray-400 hover:text-gray-700 px-2.5 py-1 rounded-md hover:bg-gray-100 transition-colors">Edit</button>
-                        <button onClick={() => handleDeleteTask(t.id)} disabled={deletingTaskId === t.id} className="text-xs text-gray-400 hover:text-red-500 px-2.5 py-1 rounded-md hover:bg-red-50 transition-colors disabled:opacity-50">
-                          {deletingTaskId === t.id ? "…" : "Delete"}
+                        <button onClick={() => setConfirmDeleteTask(t)} disabled={deletingTaskId === t.id} className="text-xs text-gray-400 hover:text-red-500 px-2.5 py-1 rounded-md hover:bg-red-50 transition-colors disabled:opacity-50">
+                          Delete
                         </button>
                       </div>
                     </td>
@@ -438,8 +443,8 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
                       <td className="px-5 py-3.5">
                         <div className="flex items-center justify-end gap-2">
                           <button onClick={() => openEditExpense(ex)} className="text-xs text-gray-400 hover:text-gray-700 px-2.5 py-1 rounded-md hover:bg-gray-100 transition-colors">Edit</button>
-                          <button onClick={() => handleDeleteExpense(ex.id)} disabled={deletingExpenseId === ex.id} className="text-xs text-gray-400 hover:text-red-500 px-2.5 py-1 rounded-md hover:bg-red-50 transition-colors disabled:opacity-50">
-                            {deletingExpenseId === ex.id ? "…" : "Delete"}
+                          <button onClick={() => setConfirmDeleteExpense(ex)} disabled={deletingExpenseId === ex.id} className="text-xs text-gray-400 hover:text-red-500 px-2.5 py-1 rounded-md hover:bg-red-50 transition-colors disabled:opacity-50">
+                            Delete
                           </button>
                         </div>
                       </td>
@@ -528,6 +533,26 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
             </div>
           </form>
         </Modal>
+      )}
+
+      {/* Confirm before deleting a task or an expense */}
+      {confirmDeleteTask && (
+        <ConfirmDialog
+          title="Delete task"
+          message={`Delete ${confirmDeleteTask.title}? This can't be undone.`}
+          busy={deletingTaskId === confirmDeleteTask.id}
+          onCancel={() => setConfirmDeleteTask(null)}
+          onConfirm={() => handleDeleteTask(confirmDeleteTask)}
+        />
+      )}
+      {confirmDeleteExpense && (
+        <ConfirmDialog
+          title="Delete expense"
+          message={`Delete ${confirmDeleteExpense.description}? This can't be undone.`}
+          busy={deletingExpenseId === confirmDeleteExpense.id}
+          onCancel={() => setConfirmDeleteExpense(null)}
+          onConfirm={() => handleDeleteExpense(confirmDeleteExpense)}
+        />
       )}
     </div>
   );

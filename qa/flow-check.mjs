@@ -465,6 +465,97 @@ await step(page, "set the status, then complete the project from its own page", 
 });
 await dismissToasts(page);
 
+// ---------------------------------------------------------------- 3.7
+// Nothing is deleted without being asked first: Cancel (and Escape) keep the
+// item, the red Delete button removes it.
+
+/** The confirm dialog, once it is on screen. */
+async function confirmDialog(page) {
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor({ state: "visible", timeout: 5000 });
+  return dialog;
+}
+
+await step(page, "deleting asks first: Cancel keeps the item, Delete removes it", async () => {
+  // --- a task, on the run's own project
+  await openPage(page, `${WEB}${projectPath}`);
+  await dismissToasts(page);
+  const taskRow = () => page.locator("tr", { hasText: "Design the homepage" }).first();
+
+  await taskRow().getByRole("button", { name: /^Delete$/ }).click();
+  let dialog = await confirmDialog(page);
+  const taskText = (await dialog.innerText()).replace(/\s+/g, " ").trim();
+  if (!/Delete Design the homepage\?/.test(taskText) || !/can.t be undone/i.test(taskText)) {
+    throw new Error(`the task dialog said: "${taskText}"`);
+  }
+  // The safe button has the focus, so Enter or Space can't delete anything.
+  const focused = await page.evaluate(() => document.activeElement?.textContent?.trim());
+  if (focused !== "Cancel") throw new Error(`focus landed on "${focused}", not Cancel`);
+
+  // Escape is the other way out, and it must not delete either.
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden", timeout: 5000 });
+  if (!(await taskRow().count())) throw new Error("Escape deleted the task");
+
+  // Cancel: the dialog closes and the task stays.
+  await taskRow().getByRole("button", { name: /^Delete$/ }).click();
+  dialog = await confirmDialog(page);
+  await dialog.getByRole("button", { name: /^Cancel$/ }).click();
+  await dialog.waitFor({ state: "hidden", timeout: 5000 });
+  if (!(await taskRow().count())) throw new Error("Cancel deleted the task anyway");
+  if ((await toast(page)) !== "") throw new Error("Cancel showed a toast");
+  await dismissToasts(page);
+  await page.waitForSelector("text=Tasks (21)", { timeout: 5000 });
+
+  // Delete: toast, and the row goes.
+  await taskRow().getByRole("button", { name: /^Delete$/ }).click();
+  dialog = await confirmDialog(page);
+  await dialog.getByRole("button", { name: /^Delete$/ }).click();
+  const taskMsg = await toast(page);
+  if (!/task deleted/i.test(taskMsg)) throw new Error(`deleting the task said: "${taskMsg || "(none)"}"`);
+  await dismissToasts(page);
+  await page.waitForSelector("text=Tasks (20)", { timeout: 5000 });
+  if (await taskRow().count()) throw new Error("the task row survived the delete");
+
+  // --- a client of its own, so the run's data stays intact
+  const doomed = `Doomed Client ${stamp}`;
+  await openPage(page, `${WEB}/clients`);
+  await page.getByRole("button", { name: /^Add Client$/ }).click();
+  await page.getByPlaceholder("John Doe").fill(doomed);
+  await page.getByRole("button", { name: /^Add client$/ }).click();
+  if (!/added/i.test(await toast(page))) throw new Error("the throwaway client was not created");
+  await dismissToasts(page);
+  const clientRow = () => page.locator("tr", { hasText: doomed }).first();
+  await clientRow().waitFor({ timeout: 10000 });
+
+  await clientRow().getByRole("button", { name: /^Delete$/ }).click();
+  dialog = await confirmDialog(page);
+  const clientText = (await dialog.innerText()).replace(/\s+/g, " ").trim();
+  if (!/projects, tasks, expenses and invoices will be deleted too/i.test(clientText)) {
+    throw new Error(`the client dialog does not warn about the cascade: "${clientText}"`);
+  }
+  await dialog.getByRole("button", { name: /^Cancel$/ }).click();
+  await dialog.waitFor({ state: "hidden", timeout: 5000 });
+  await page.waitForTimeout(500);
+  if (!(await clientRow().count())) throw new Error("Cancel deleted the client anyway");
+
+  // And the client the rest of the run depends on is untouched by all this.
+  await clientRow().getByRole("button", { name: /^Delete$/ }).click();
+  dialog = await confirmDialog(page);
+  await dialog.getByRole("button", { name: /^Delete$/ }).click();
+  const clientMsg = await toast(page);
+  if (!/client deleted/i.test(clientMsg)) throw new Error(`deleting the client said: "${clientMsg || "(none)"}"`);
+  await dismissToasts(page);
+  await clientRow().waitFor({ state: "detached", timeout: 10000 });
+  await openPage(page, `${WEB}/clients`);
+  const listed = await page.locator("table").innerText();
+  if (listed.includes(doomed)) throw new Error("the deleted client came back after a reload");
+  if (!listed.includes(clientName)) throw new Error(`the run's client "${clientName}" disappeared too`);
+
+  return `task: Escape and Cancel kept it (21), Delete removed it (20); client: Cancel kept it, Delete removed it and the list reloaded without it`;
+});
+await dismissToasts(page);
+
 // ------------------------------------------------------------ 3.4 and 4.2
 // Phones: nothing may scroll sideways at 390px, and the tab bar replaces the
 // navigation that the top bar carries from `md` up.

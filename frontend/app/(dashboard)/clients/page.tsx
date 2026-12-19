@@ -5,6 +5,7 @@ import api from "@/lib/axios";
 import toast from "react-hot-toast";
 import { stripEmpty } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 interface Client {
   id: string;
@@ -94,6 +95,7 @@ export default function ClientsPage() {
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<Client | null>(null);
 
   function f(key: keyof typeof EMPTY) {
     return (v: string) => setForm((p) => ({ ...p, [key]: v }));
@@ -154,10 +156,11 @@ export default function ClientsPage() {
     }
   }
 
-  async function handleDelete(id: string) {
-    setDeletingId(id);
+  async function handleDelete(client: Client) {
+    setDeletingId(client.id);
     try {
-      await api.delete(`/clients/${id}`);
+      await api.delete(`/clients/${client.id}`);
+      setConfirmDelete(null);
       toast.success("Client deleted");
       load(page);
     } catch (err) {
@@ -227,11 +230,11 @@ export default function ClientsPage() {
                         Edit
                       </button>
                       <button
-                        onClick={() => handleDelete(client.id)}
+                        onClick={() => setConfirmDelete(client)}
                         disabled={deletingId === client.id}
                         className="text-xs text-gray-400 hover:text-red-500 px-2.5 py-1 rounded-md hover:bg-red-50 transition-colors disabled:opacity-50"
                       >
-                        {deletingId === client.id ? "Deleting…" : "Delete"}
+                        Delete
                       </button>
                     </div>
                   </td>
@@ -308,6 +311,17 @@ export default function ClientsPage() {
             </div>
           </form>
         </Modal>
+      )}
+
+      {/* Confirm before deleting */}
+      {confirmDelete && (
+        <ConfirmDialog
+          title="Delete client"
+          message={`Delete ${confirmDelete.fullName}? Their projects, tasks, expenses and invoices will be deleted too. This can't be undone.`}
+          busy={deletingId === confirmDelete.id}
+          onCancel={() => setConfirmDelete(null)}
+          onConfirm={() => handleDelete(confirmDelete)}
+        />
       )}
     </div>
   );

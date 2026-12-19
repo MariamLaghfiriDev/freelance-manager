@@ -7,6 +7,7 @@ import toast from "react-hot-toast";
 import { formatMoney } from "@/lib/format";
 import { stripEmpty } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 interface Client { id: string; fullName: string; }
 interface Project { id: string; title: string; }
@@ -66,6 +67,7 @@ export default function InvoicesPage() {
   const [editing, setEditing] = useState<Invoice | null>(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<Invoice | null>(null);
 
   const [form, setForm] = useState({
     clientId: "", projectId: "", dueDate: "", status: "draft", notes: "",
@@ -173,10 +175,11 @@ export default function InvoicesPage() {
     finally { setSaving(false); }
   }
 
-  async function handleDelete(id: string) {
-    setDeletingId(id);
+  async function handleDelete(invoice: Invoice) {
+    setDeletingId(invoice.id);
     try {
-      await api.delete(`/invoices/${id}`);
+      await api.delete(`/invoices/${invoice.id}`);
+      setConfirmDelete(null);
       toast.success("Invoice deleted");
       load(page, filter);
     } catch (err) { showApiError(err, "Failed to delete invoice"); }
@@ -253,9 +256,9 @@ export default function InvoicesPage() {
                     <div className="flex items-center justify-end gap-2">
                       <Link href={`/invoices/${inv.id}`} className="text-xs text-gray-400 hover:text-gray-700 px-2.5 py-1 rounded-md hover:bg-gray-100 transition-colors">View</Link>
                       <button onClick={() => openEdit(inv)} className="text-xs text-gray-400 hover:text-gray-700 px-2.5 py-1 rounded-md hover:bg-gray-100 transition-colors">Edit</button>
-                      <button onClick={() => handleDelete(inv.id)} disabled={deletingId === inv.id}
+                      <button onClick={() => setConfirmDelete(inv)} disabled={deletingId === inv.id}
                         className="text-xs text-gray-400 hover:text-red-500 px-2.5 py-1 rounded-md hover:bg-red-50 transition-colors disabled:opacity-50">
-                        {deletingId === inv.id ? "…" : "Delete"}
+                        Delete
                       </button>
                     </div>
                   </td>
@@ -389,6 +392,17 @@ export default function InvoicesPage() {
             </div>
           </form>
         </Modal>
+      )}
+
+      {/* Confirm before deleting */}
+      {confirmDelete && (
+        <ConfirmDialog
+          title="Delete invoice"
+          message={`Delete ${confirmDelete.invoiceNumber}? This can't be undone.`}
+          busy={deletingId === confirmDelete.id}
+          onCancel={() => setConfirmDelete(null)}
+          onConfirm={() => handleDelete(confirmDelete)}
+        />
       )}
     </div>
   );

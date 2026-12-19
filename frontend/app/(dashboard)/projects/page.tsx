@@ -7,6 +7,7 @@ import toast from "react-hot-toast";
 import { formatMoney } from "@/lib/format";
 import { stripEmpty } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 interface Client { id: string; fullName: string; }
 interface Project {
@@ -97,6 +98,7 @@ export default function ProjectsPage() {
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<Project | null>(null);
 
   const f = (key: keyof typeof EMPTY) => (v: string) => setForm((p) => ({ ...p, [key]: v }));
 
@@ -181,10 +183,11 @@ export default function ProjectsPage() {
     }
   }
 
-  async function handleDelete(id: string) {
-    setDeletingId(id);
+  async function handleDelete(project: Project) {
+    setDeletingId(project.id);
     try {
-      await api.delete(`/projects/${id}`);
+      await api.delete(`/projects/${project.id}`);
+      setConfirmDelete(null);
       toast.success("Project deleted");
       load(page, filter);
     } catch (err) {
@@ -278,11 +281,11 @@ export default function ProjectsPage() {
                       <Link href={`/projects/${p.id}`} className="text-xs text-gray-400 hover:text-gray-700 px-2.5 py-1 rounded-md hover:bg-gray-100 transition-colors">View</Link>
                       <button onClick={() => openEdit(p)} className="text-xs text-gray-400 hover:text-gray-700 px-2.5 py-1 rounded-md hover:bg-gray-100 transition-colors">Edit</button>
                       <button
-                        onClick={() => handleDelete(p.id)}
+                        onClick={() => setConfirmDelete(p)}
                         disabled={deletingId === p.id}
                         className="text-xs text-gray-400 hover:text-red-500 px-2.5 py-1 rounded-md hover:bg-red-50 transition-colors disabled:opacity-50"
                       >
-                        {deletingId === p.id ? "Deleting…" : "Delete"}
+                        Delete
                       </button>
                     </div>
                   </td>
@@ -375,6 +378,19 @@ export default function ProjectsPage() {
             </div>
           </form>
         </Modal>
+      )}
+
+      {/* Confirm before deleting. Invoices survive: invoice.project is
+          SET NULL, so they are only unlinked, while tasks and expenses
+          cascade away with the project. */}
+      {confirmDelete && (
+        <ConfirmDialog
+          title="Delete project"
+          message={`Delete ${confirmDelete.title}? Its tasks and expenses will be deleted too, and its invoices will no longer be linked to a project. This can't be undone.`}
+          busy={deletingId === confirmDelete.id}
+          onCancel={() => setConfirmDelete(null)}
+          onConfirm={() => handleDelete(confirmDelete)}
+        />
       )}
     </div>
   );
