@@ -171,6 +171,55 @@ r = await call('GET', '/dashboard', null, tokA);
 check('dashboard', r.status === 200, r);
 check('dashboard revenue is a number', typeof r.data?.totalRevenue === 'number', r.data);
 
+// Needs attention + active projects (4.3). Build something overdue and
+// something ending, then read them back.
+const yesterday = new Date(Date.now() - 86400000 * 5).toISOString().slice(0, 10);
+const inThreeDays = new Date(Date.now() + 86400000 * 3).toISOString().slice(0, 10);
+r = await call('POST', '/projects', { title: 'Ending soon', clientId: clientA, status: 'in_progress', endDate: inThreeDays }, tokA);
+const projEnding = r.data?.id;
+check('create a project that ends this week', r.status === 201, r);
+await call('POST', `/projects/${projEnding}/tasks`, { title: 'Open one' }, tokA);
+await call('POST', `/projects/${projEnding}/tasks`, { title: 'Open two' }, tokA);
+r = await call('POST', `/projects/${projEnding}/tasks`, { title: 'Finished' , status: 'done' }, tokA);
+check('tasks for the ending project', r.status === 201, r);
+r = await call('POST', '/projects', { title: 'Already done', clientId: clientA, status: 'completed' }, tokA);
+const projCompleted = r.data?.id;
+check('create a completed project', r.status === 201, r);
+r = await call('POST', '/invoices', {
+  clientId: clientA, dueDate: yesterday, status: 'sent',
+  items: [{ description: 'Late work', quantity: 1, unitPrice: 180 }],
+}, tokA);
+const invLate = r.data?.id;
+check('create an invoice that is already past its due date', r.status === 201, r);
+
+r = await call('GET', '/dashboard', null, tokA);
+const attention = r.data?.attention ?? [];
+const lateItem = attention.find((a) => a.kind === 'invoice' && a.id === invLate);
+check('dashboard attention lists the overdue invoice', !!lateItem, attention);
+check('the overdue invoice says how late it is', lateItem?.daysOverdue === 5 && lateItem?.amount === 180, lateItem);
+check('the overdue invoice names its client', lateItem?.client === 'Acme Corp', lateItem);
+const endingItem = attention.find((a) => a.kind === 'project' && a.id === projEnding);
+check('dashboard attention lists the project ending this week', !!endingItem, attention);
+check('the ending project counts its open tasks', endingItem?.openTasks === 2 && endingItem?.daysLeft === 3, endingItem);
+check('attention is capped at 5 and most urgent first', attention.length <= 5 && attention[0]?.kind === 'invoice', attention);
+
+const active = r.data?.activeProjects ?? [];
+check('dashboard lists active projects', Array.isArray(active) && active.length > 0 && active.length <= 4, active);
+const activeEnding = active.find((p) => p.id === projEnding);
+check('an active project carries its task progress', activeEnding?.doneTasks === 1 && activeEnding?.totalTasks === 3, activeEnding);
+check('an active project names its client', activeEnding?.client === 'Acme Corp', activeEnding);
+check('active projects exclude completed and cancelled', active.every((p) => p.id !== projCompleted), active);
+check('dashboard counts every open task', typeof r.data?.totalOpenTasks === 'number' && r.data.totalOpenTasks >= 2, r.data?.totalOpenTasks);
+
+// User B must see none of it.
+r = await call('GET', '/dashboard', null, tokB);
+check('another user sees no attention items of ours', (r.data?.attention ?? []).every((a) => a.id !== invLate && a.id !== projEnding), r.data?.attention);
+check('another user sees none of our active projects', (r.data?.activeProjects ?? []).every((p) => p.id !== projEnding), r.data?.activeProjects);
+check('another user has their own open-task count', r.data?.totalOpenTasks === 0, r.data?.totalOpenTasks);
+await call('DELETE', `/invoices/${invLate}`, null, tokA);
+await call('DELETE', `/projects/${projEnding}`, null, tokA);
+await call('DELETE', `/projects/${projCompleted}`, null, tokA);
+
 // --- PATCH null clears an optional field, and never a required one (3.12)
 r = await call('POST', '/clients', { fullName: 'Nullable Nancy', phone: '+212 600 000', notes: 'temporary' }, tokA);
 const clientN = r.data?.id;

@@ -864,6 +864,104 @@ await step(page, "erasing a client's phone in the edit form clears it", async ()
 });
 await dismissToasts(page);
 
+// ---------------------------------------------------------------- 4.3
+// The dashboard leads with what is wrong: an overdue invoice is named, and
+// its row opens the invoice. A brand-new account gets the empty state.
+
+await step(page, "the dashboard flags an overdue invoice and links to it", async () => {
+  // An invoice whose due date has passed: /dashboard re-flags it as overdue.
+  const due = new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10);
+  await openPage(page, `${WEB}/invoices`);
+  await dismissToasts(page);
+  await page.getByRole("button", { name: /^New Invoice$/ }).click();
+  await page.getByLabel("Client *", { exact: true }).selectOption({ label: clientName });
+  await page.getByLabel("Status", { exact: true }).selectOption("sent");
+  await page.getByLabel("Due date *", { exact: true }).fill(due);
+  await page.getByLabel("Description, line 1 *", { exact: true }).fill("Late work");
+  await page.getByLabel("Quantity, line 1 *", { exact: true }).fill("1");
+  await page.getByLabel("Unit price (MAD), line 1 *", { exact: true }).fill("180");
+  await page.getByRole("button", { name: /^Create invoice$/ }).click();
+  if (!/created/i.test(await toast(page))) throw new Error("the overdue invoice was not created");
+  await dismissToasts(page);
+  const number = await page.locator("tr", { hasText: "180.00 MAD" }).first().locator("td").first().innerText();
+
+  await openPage(page, `${WEB}/dashboard`);
+  await dismissToasts(page);
+  await hideDevOverlay(page);
+
+  const panel = page.locator("section").filter({ has: page.getByText("Needs attention") }).first();
+  const row = panel.getByRole("link", { hasText: number.trim() });
+  await row.waitFor({ state: "visible", timeout: 10000 });
+  const rowText = (await row.innerText()).replace(/\s+/g, " ").trim();
+  if (!/\d+ days overdue/.test(rowText)) throw new Error(`the row does not say how late it is: "${rowText}"`);
+  if (!rowText.includes("180.00 MAD")) throw new Error(`the row does not show the amount: "${rowText}"`);
+
+  // The four totals and the two ledgers are all there.
+  const body = await page.evaluate(() => document.body.innerText);
+  const missing = ["Earned", "Still owed", "Active projects", "Clients", "Recent invoices"]
+    .filter((t) => !body.includes(t));
+  if (missing.length) throw new Error(`missing from the dashboard: ${missing.join(", ")}`);
+  if (!/Good (morning|afternoon|evening)/.test(body)) throw new Error("no greeting");
+
+  // Following the row opens that invoice. Compare the href it carries with
+  // where we land — reading the page's text would race its loading spinner.
+  const href = await row.getAttribute("href");
+  await row.click();
+  await page.waitForURL(/\/invoices\/[0-9a-f-]{36}$/, { timeout: 10000 });
+  const landed = new URL(page.url()).pathname;
+  if (landed !== href) throw new Error(`the row points at ${href} but opened ${landed}`);
+  await page.getByText(number.trim()).first().waitFor({ timeout: 10000 });
+
+  await openPage(page, `${WEB}/dashboard`);
+  await dismissToasts(page);
+  await hideDevOverlay(page);
+  for (const [name, w, h] of [["desktop", 1440, 900], ["mobile", 390, 844]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(300);
+    await hideDevOverlay(page);
+    await page.screenshot({ path: join(SHOTS, `dashboard-${name}.png`), fullPage: true });
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (width > w) throw new Error(`${name}: scrollWidth ${width} wider than ${w}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  return `"${rowText.slice(0, 60)}…" opens the invoice; screenshots at 1440 and 390`;
+});
+await dismissToasts(page);
+
+await step(page, "a brand-new account sees the empty state", async () => {
+  // A second account of its own: no clients, no projects, no invoices.
+  const fresh = { email: `fresh${stamp}@example.com`, password: "flowpass1" };
+  const context2 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page2 = await context2.newPage();
+  try {
+    await page2.goto(`${WEB}/register`, { waitUntil: "networkidle" });
+    await page2.getByLabel("Full name *", { exact: true }).fill("Fresh Start");
+    await page2.getByLabel("Email address *", { exact: true }).fill(fresh.email);
+    await page2.getByLabel("Password *", { exact: true }).fill(fresh.password);
+    await page2.getByRole("button", { name: /create account/i }).click();
+    await page2.waitForURL(/\/login/, { timeout: 15000 });
+
+    await page2.getByPlaceholder("you@example.com").fill(fresh.email);
+    await page2.locator('input[type="password"]').fill(fresh.password);
+    await page2.getByRole("button", { name: /sign in/i }).click();
+    await page2.waitForURL(/\/dashboard/, { timeout: 15000 });
+
+    const cta = page2.getByRole("link", { name: "Add your first client" });
+    await cta.waitFor({ state: "visible", timeout: 10000 });
+    const body = await page2.evaluate(() => document.body.innerText);
+    if (body.includes("Needs attention")) {
+      throw new Error("the empty state still shows the attention panel");
+    }
+    await cta.click();
+    await page2.waitForURL(/\/clients/, { timeout: 10000 });
+    return `empty state with a working "Add your first client", no panels`;
+  } finally {
+    await context2.close();
+  }
+}, { expected: /Failed to load resource.*429/i });
+await dismissToasts(page);
+
 // ------------------------------------------------------------ 3.4 and 4.2
 // Phones: nothing may scroll sideways at 390px, and the tab bar replaces the
 // navigation that the top bar carries from `md` up.
