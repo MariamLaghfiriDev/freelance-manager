@@ -29,7 +29,6 @@ export class ClientsService {
       skip: (page - 1) * limit,
       take: limit,
     });
-    console.log('test');
     return { data, total, page, limit, totalPages: Math.ceil(total / limit) };
   }
 
