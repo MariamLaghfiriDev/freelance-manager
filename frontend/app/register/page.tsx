@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import toast from "react-hot-toast";
 import { showApiError } from "@/lib/api-error";
+import { AxiosError } from "axios";
 
 export default function RegisterPage() {
   const { register } = useAuth();
@@ -14,6 +15,8 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  // A 409 is worth more than a toast: it tells you to sign in instead.
+  const [emailTaken, setEmailTaken] = useState(false);
   const nameId = useId();
   const emailId = useId();
   const passwordId = useId();
@@ -21,11 +24,16 @@ export default function RegisterPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
+    setEmailTaken(false);
     try {
       await register(fullName, email, password);
       toast.success("Account created! Please sign in.");
       router.push("/login");
     } catch (err) {
+      if ((err as AxiosError).response?.status === 409) {
+        setEmailTaken(true);
+        return;
+      }
       // The API says what is actually wrong, e.g. "password must be longer
       // than or equal to 8 characters" or "Email already exists" — guessing
       // at a taken email was wrong whenever the API was simply unreachable.
@@ -98,6 +106,15 @@ export default function RegisterPage() {
                 placeholder="Min. 8 characters"
               />
             </div>
+
+            {emailTaken && (
+              <p role="alert" className="rounded-lg bg-due-soft px-3.5 py-2.5 text-[13px] text-due">
+                An account with this email already exists.{" "}
+                <Link href="/login" className="font-semibold underline">
+                  Sign in
+                </Link>
+              </p>
+            )}
 
             <button
               type="submit"

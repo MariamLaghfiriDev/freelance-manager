@@ -813,6 +813,57 @@ await step(page, "a deleted project or invoice shows a not-found page", async ()
 }, { expected: /Failed to load resource.*404/i });
 await dismissToasts(page);
 
+// ---------------------------------------------------------------- 3.12
+// Emptying an optional field in an edit form clears it, instead of the PATCH
+// quietly leaving the old value in place.
+
+await step(page, "erasing a client's phone in the edit form clears it", async () => {
+  const phoned = `Phone Owner ${stamp}`;
+  await openPage(page, `${WEB}/clients`);
+  await dismissToasts(page);
+
+  await page.getByRole("button", { name: /^Add Client$/ }).click();
+  await page.getByLabel("Full name *", { exact: true }).fill(phoned);
+  await page.getByLabel("Phone", { exact: true }).fill("+212 600 000");
+  await page.getByRole("button", { name: /^Add client$/ }).click();
+  if (!/added/i.test(await toast(page))) throw new Error("the client was not created");
+  await dismissToasts(page);
+
+  const row = () => page.locator("tr", { hasText: phoned }).first();
+  await row().waitFor({ timeout: 10000 });
+  if (!(await row().innerText()).includes("+212 600 000")) {
+    throw new Error("the phone never showed in the list");
+  }
+
+  // Erase it and save.
+  await row().getByRole("button", { name: /^Edit$/ }).click();
+  const phone = page.getByLabel("Phone", { exact: true });
+  await phone.fill("");
+  await page.getByRole("button", { name: /^Save changes$/ }).click();
+  const msg = await toast(page);
+  if (!/updated/i.test(msg)) throw new Error(`saving said: "${msg || "(none)"}"`);
+  await dismissToasts(page);
+
+  // It has to be gone after a reload, not just in the table React re-rendered.
+  await openPage(page, `${WEB}/clients`);
+  await dismissToasts(page);
+  const after = await row().innerText();
+  if (after.includes("+212 600 000")) {
+    throw new Error(`the phone survived the save: "${after.replace(/\s+/g, " ")}"`);
+  }
+
+  // And the edit form opens with an empty phone and the name intact.
+  await row().getByRole("button", { name: /^Edit$/ }).click();
+  const reopened = await page.getByLabel("Phone", { exact: true }).inputValue();
+  if (reopened !== "") throw new Error(`the form still holds "${reopened}"`);
+  const name = await page.getByLabel("Full name *", { exact: true }).inputValue();
+  if (name !== phoned) throw new Error(`the name changed to "${name}"`);
+  await page.getByRole("button", { name: /^Cancel$/ }).click();
+
+  return `phone cleared, "—" in the list after a reload, name untouched`;
+});
+await dismissToasts(page);
+
 // ------------------------------------------------------------ 3.4 and 4.2
 // Phones: nothing may scroll sideways at 390px, and the tab bar replaces the
 // navigation that the top bar carries from `md` up.

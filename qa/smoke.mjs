@@ -171,6 +171,44 @@ r = await call('GET', '/dashboard', null, tokA);
 check('dashboard', r.status === 200, r);
 check('dashboard revenue is a number', typeof r.data?.totalRevenue === 'number', r.data);
 
+// --- PATCH null clears an optional field, and never a required one (3.12)
+r = await call('POST', '/clients', { fullName: 'Nullable Nancy', phone: '+212 600 000', notes: 'temporary' }, tokA);
+const clientN = r.data?.id;
+check('create a client to clear fields on', r.status === 201 && r.data?.phone === '+212 600 000', r);
+r = await call('PATCH', `/clients/${clientN}`, { phone: null }, tokA);
+check('PATCH phone: null clears it', r.status === 200 && r.data?.phone === null, r.data);
+r = await call('GET', `/clients/${clientN}`, null, tokA);
+check('the cleared phone stays cleared', r.data?.phone === null && r.data?.notes === 'temporary', r.data);
+r = await call('PATCH', `/clients/${clientN}`, { fullName: null }, tokA);
+check('PATCH fullName: null -> 400, not 500', r.status === 400, r);
+r = await call('GET', `/clients/${clientN}`, null, tokA);
+check('the rejected PATCH changed nothing', r.data?.fullName === 'Nullable Nancy', r.data);
+r = await call('PATCH', `/clients/${clientN}`, {}, tokA);
+check('an empty PATCH leaves the client alone', r.status === 200 && r.data?.fullName === 'Nullable Nancy', r.data);
+await call('DELETE', `/clients/${clientN}`, null, tokA);
+
+// Clearing an invoice's project unlinks it and still checks ownership.
+r = await call('POST', '/projects', { title: 'Unlink me', clientId: clientA }, tokA);
+const projU = r.data?.id;
+r = await call('POST', '/invoices', {
+  clientId: clientA,
+  projectId: projU,
+  dueDate: '2026-12-31',
+  items: [{ description: 'Work', quantity: 1, unitPrice: 10 }],
+}, tokA);
+const invU = r.data?.id;
+check('create an invoice linked to a project', r.status === 201 && r.data?.projectId === projU, r);
+r = await call('PATCH', `/invoices/${invU}`, { projectId: null, notes: null }, tokA);
+check('PATCH projectId: null unlinks the invoice', r.status === 200 && r.data?.projectId === null, r.data);
+r = await call('PATCH', `/invoices/${invU}`, { clientId: null }, tokA);
+check('PATCH clientId: null -> 400, not 500', r.status === 400, r);
+r = await call('PATCH', `/projects/${projU}`, { description: null, budget: null, startDate: null, endDate: null }, tokA);
+check('PATCH clears a project description, budget and dates', r.status === 200 && r.data?.budget === null && r.data?.startDate === null, r.data);
+r = await call('PATCH', `/projects/${projU}`, { title: null }, tokA);
+check('PATCH title: null -> 400, not 500', r.status === 400, r);
+r = await call('PATCH', `/projects/${projU}`, { status: null }, tokA);
+check('PATCH status: null -> 400, not 500', r.status === 400, r);
+
 // --- Cleanup cascade
 r = await call('DELETE', `/clients/${clientA}`, null, tokA);
 check('delete client -> 204', r.status === 204, r);

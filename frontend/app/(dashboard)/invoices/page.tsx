@@ -5,7 +5,7 @@ import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
 import { CURRENCY, formatMoney } from "@/lib/format";
-import { stripEmpty } from "@/lib/payload";
+import { stripEmpty, toPatch } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field, SelectField, TextareaField } from "@/components/form-fields";
@@ -36,6 +36,9 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 const EMPTY_ITEM: InvoiceItem = { description: "", quantity: 1, unitPrice: 0 };
+
+/** Emptying one of these in the edit form clears it on the server. */
+const CLEARABLE = ["notes", "projectId"] as const;
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
@@ -171,22 +174,21 @@ export default function InvoicesPage() {
     }
     setItemsError("");
     setSaving(true);
-    const payload = {
-      ...stripEmpty({
-        clientId: form.clientId,
-        projectId: form.projectId,
-        dueDate: form.dueDate,
-        status: form.status,
-        notes: form.notes,
-      }),
-      items,
+    const body = {
+      clientId: form.clientId,
+      projectId: form.projectId,
+      dueDate: form.dueDate,
+      status: form.status,
+      notes: form.notes,
     };
     try {
       if (editing) {
-        await api.patch(`/invoices/${editing.id}`, payload);
+        // Choosing "None" for the project unlinks it, instead of silently
+        // leaving the old one in place.
+        await api.patch(`/invoices/${editing.id}`, { ...toPatch(body, CLEARABLE), items });
         toast.success("Invoice updated");
       } else {
-        await api.post("/invoices", payload);
+        await api.post("/invoices", { ...stripEmpty(body), items });
         toast.success("Invoice created");
       }
       setShowForm(false);

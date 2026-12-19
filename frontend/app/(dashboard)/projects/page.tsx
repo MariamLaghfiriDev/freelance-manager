@@ -5,7 +5,7 @@ import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
 import { CURRENCY, formatMoney } from "@/lib/format";
-import { stripEmpty } from "@/lib/payload";
+import { stripEmpty, toPatch } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field, SelectField, TextareaField } from "@/components/form-fields";
@@ -39,6 +39,9 @@ const STATUS_COLORS: Record<string, string> = {
   completed: "bg-green-100 text-green-700",
   cancelled: "bg-gray-100 text-gray-500",
 };
+
+/** Emptying one of these in the edit form clears it on the server. */
+const CLEARABLE = ["description", "budget", "startDate", "endDate"] as const;
 
 const EMPTY = {
   title: "",
@@ -138,23 +141,22 @@ export default function ProjectsPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-    const payload = {
-      ...stripEmpty({
-        title: form.title,
-        description: form.description,
-        status: form.status,
-        startDate: form.startDate,
-        endDate: form.endDate,
-        clientId: form.clientId,
-      }),
-      ...(form.budget ? { budget: Number(form.budget) } : {}),
+    const body = {
+      title: form.title,
+      description: form.description,
+      status: form.status,
+      startDate: form.startDate,
+      endDate: form.endDate,
+      clientId: form.clientId,
+      // "" keeps it out of a POST and clears it on a PATCH; a number is sent.
+      budget: form.budget ? Number(form.budget) : "",
     };
     try {
       if (editing) {
-        await api.patch(`/projects/${editing.id}`, payload);
+        await api.patch(`/projects/${editing.id}`, toPatch(body, CLEARABLE));
         toast.success("Project updated");
       } else {
-        await api.post("/projects", payload);
+        await api.post("/projects", stripEmpty(body));
         toast.success("Project created");
       }
       setShowForm(false);

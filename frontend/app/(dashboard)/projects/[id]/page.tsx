@@ -5,7 +5,7 @@ import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
 import { CURRENCY, formatMoney } from "@/lib/format";
-import { stripEmpty } from "@/lib/payload";
+import { stripEmpty, toPatch } from "@/lib/payload";
 import { isNotFound, showApiError } from "@/lib/api-error";
 import { NotFoundPanel } from "@/components/not-found-panel";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -37,6 +37,10 @@ interface Expense {
   date: string;
   category: string | null;
 }
+
+/** Emptying one of these in an edit form clears it on the server. */
+const CLEARABLE_TASK = ["description", "dueDate"] as const;
+const CLEARABLE_EXPENSE = ["category"] as const;
 
 const TASK_STATUSES = ["todo", "in_progress", "done"];
 const TASK_LABELS: Record<string, string> = { todo: "To Do", in_progress: "In Progress", done: "Done" };
@@ -163,14 +167,13 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
     if (!id) return;
     setSavingTask(true);
     // No projectId in the body: it comes from the URL (/projects/:id/tasks).
-    const payload = stripEmpty(taskForm);
     try {
       if (editingTask) {
-        const res = await api.patch<Task>(`/projects/${id}/tasks/${editingTask.id}`, payload);
+        const res = await api.patch<Task>(`/projects/${id}/tasks/${editingTask.id}`, toPatch(taskForm, CLEARABLE_TASK));
         setTasks((prev) => prev.map((t) => t.id === editingTask.id ? res.data : t));
         toast.success("Task updated");
       } else {
-        const res = await api.post<Task>(`/projects/${id}/tasks`, payload);
+        const res = await api.post<Task>(`/projects/${id}/tasks`, stripEmpty(taskForm));
         setTasks((prev) => [res.data, ...prev]);
         toast.success("Task added");
       }
@@ -200,21 +203,19 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
     if (!id) return;
     setSavingExpense(true);
     // No projectId in the body: it comes from the URL (/projects/:id/expenses).
-    const payload = {
-      ...stripEmpty({
-        description: expenseForm.description,
-        date: expenseForm.date,
-        category: expenseForm.category,
-      }),
+    const body = {
+      description: expenseForm.description,
+      date: expenseForm.date,
+      category: expenseForm.category,
       amount: Number(expenseForm.amount),
     };
     try {
       if (editingExpense) {
-        const res = await api.patch<Expense>(`/projects/${id}/expenses/${editingExpense.id}`, payload);
+        const res = await api.patch<Expense>(`/projects/${id}/expenses/${editingExpense.id}`, toPatch(body, CLEARABLE_EXPENSE));
         setExpenses((prev) => prev.map((ex) => ex.id === editingExpense.id ? res.data : ex));
         toast.success("Expense updated");
       } else {
-        const res = await api.post<Expense>(`/projects/${id}/expenses`, payload);
+        const res = await api.post<Expense>(`/projects/${id}/expenses`, stripEmpty(body));
         setExpenses((prev) => [res.data, ...prev]);
         toast.success("Expense added");
       }

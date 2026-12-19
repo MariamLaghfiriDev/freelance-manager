@@ -19,3 +19,28 @@ export function stripEmpty<T extends Record<string, unknown>>(
     ),
   ) as Partial<T>;
 }
+
+/**
+ * An edit form's PATCH body (roadmap 3.12).
+ *
+ * PATCH reads an absent field as "leave it alone", so `stripEmpty` can add a
+ * value but never take one away. Here a field the user emptied is sent as
+ * `null` instead — the API reads that as "clear it".
+ *
+ * Only the fields named in `clearable` may become null: the API answers 400
+ * for a required field sent as null, and a form should never ask. Anything
+ * else empty is dropped, exactly as `stripEmpty` would.
+ */
+export function toPatch<T extends Record<string, unknown>>(
+  body: T,
+  clearable: readonly (keyof T)[],
+): Record<string, unknown> {
+  const canClear = new Set<PropertyKey>(clearable as readonly PropertyKey[]);
+  const entries: [string, unknown][] = [];
+  for (const [key, value] of Object.entries(body)) {
+    const empty = value === "" || value === null || value === undefined;
+    if (!empty) entries.push([key, value]);
+    else if (canClear.has(key)) entries.push([key, null]);
+  }
+  return Object.fromEntries(entries);
+}

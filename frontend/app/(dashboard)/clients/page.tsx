@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
-import { stripEmpty } from "@/lib/payload";
+import { stripEmpty, toPatch } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field, TextareaField } from "@/components/form-fields";
@@ -17,6 +17,9 @@ interface Client {
   address: string | null;
   notes: string | null;
 }
+
+/** Emptying one of these in the edit form clears it on the server. */
+const CLEARABLE = ["email", "phone", "company", "address", "notes"] as const;
 
 const EMPTY: Omit<Client, "id"> = {
   fullName: "",
@@ -110,7 +113,7 @@ export default function ClientsPage() {
     setSaving(true);
     try {
       if (editing) {
-        await api.patch(`/clients/${editing.id}`, stripEmpty(form));
+        await api.patch(`/clients/${editing.id}`, toPatch(form, CLEARABLE));
         toast.success("Client updated");
       } else {
         await api.post("/clients", stripEmpty(form));
