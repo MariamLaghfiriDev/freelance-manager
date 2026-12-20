@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import api from "@/lib/axios";
-import { formatMoney } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
 import { statusColors, statusLabel } from "@/lib/status";
 import { isNotFound, showApiError } from "@/lib/api-error";
 import { NotFoundPanel } from "@/components/not-found-panel";
+import { Wordmark } from "@/components/Logo";
 
 interface Invoice {
   id: string;
@@ -85,16 +86,22 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
   const next = NEXT_STATUS[invoice.status];
 
   return (
-    <div className="max-w-3xl space-y-4">
-      {/* Toolbar — hidden on print */}
-      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <Link href="/invoices" className="inline-flex items-center gap-1.5 text-sm text-ink-soft hover:text-ink-soft transition-colors">
+    <div className="space-y-4">
+      {/* Page header — hidden on print. The h1 lives out here at container
+          width so it starts where the logo does, like every other page
+          (4.4b); the document below is the narrow part. */}
+      <div className="print:hidden">
+        <Link href="/invoices" className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-soft transition-colors hover:text-ink">
           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
           </svg>
           Invoices
         </Link>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
+          <h1 className="num font-display text-[28px] font-bold tracking-[-0.02em] sm:text-4xl">
+            {invoice.invoiceNumber}
+          </h1>
+          <div className="flex flex-wrap items-center gap-2">
           {next ? (
             <button
               type="button"
@@ -119,24 +126,20 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
             </svg>
             Print / Download
           </Link>
+          </div>
         </div>
       </div>
 
       {/* Invoice card */}
-      <div id="invoice-print" className="bg-paper border border-rule rounded-2xl shadow-sm p-5 sm:p-8 space-y-8">
+      {/* The document itself stays narrow, centred in the page container
+          rather than narrowing it (4.4b). */}
+      <div id="invoice-print" className="mx-auto w-full max-w-4xl space-y-8 rounded-2xl border border-rule bg-paper p-5 shadow-sm sm:p-8">
 
         {/* Top: number + status */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2.5 mb-1">
-              <div className="w-7 h-7 rounded-lg bg-ink flex items-center justify-center">
-                <svg className="w-3.5 h-3.5 text-paper" fill="none" stroke="currentColor" strokeWidth={2.2} viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 7h18M3 12h18M3 17h10" />
-                </svg>
-              </div>
-              <span className="text-sm font-semibold text-ink-soft tracking-wide">FreelanceManager</span>
-            </div>
-            <h1 className="text-2xl font-bold text-ink">{invoice.invoiceNumber}</h1>
+            <Wordmark className="mb-1 text-[15px]" />
+            <p className="num font-display text-2xl font-bold text-ink">{invoice.invoiceNumber}</p>
           </div>
           <span className={`${statusColors(invoice.status)} rounded-full px-3 py-1 text-xs font-semibold`}>
             {statusLabel(invoice.status)}
@@ -155,11 +158,11 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
           <div className="space-y-2">
             <div className="flex justify-between text-sm">
               <span className="text-ink-soft">Invoice date</span>
-              <span className="text-ink">{new Date(invoice.createdAt).toLocaleDateString()}</span>
+              <span className="text-ink">{formatDate(invoice.createdAt)}</span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-ink-soft">Due date</span>
-              <span className="text-ink font-medium">{new Date(invoice.dueDate).toLocaleDateString()}</span>
+              <span className="text-ink font-medium">{formatDate(invoice.dueDate)}</span>
             </div>
             {invoice.project && (
               <div className="flex justify-between text-sm">

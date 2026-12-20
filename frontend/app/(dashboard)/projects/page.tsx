@@ -11,6 +11,7 @@ import { stripEmpty, toPatch } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field, SelectField, TextareaField } from "@/components/form-fields";
+import { SidePanel } from "@/components/side-panel";
 
 interface Client { id: string; fullName: string; }
 interface Project {
@@ -42,24 +43,6 @@ const EMPTY = {
   budget: "",
   clientId: "",
 };
-
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/30 p-4 sm:items-center">
-      <div className="my-auto max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-paper shadow-xl">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-rule sticky top-0 bg-paper rounded-t-2xl">
-          <h2 className="text-sm font-semibold text-ink">{title}</h2>
-          <button onClick={onClose} className="text-ink-soft hover:text-ink-soft transition-colors">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-        <div className="px-6 py-5">{children}</div>
-      </div>
-    </div>
-  );
-}
 
 /**
  * `/projects?client=<id>` opens the form with that client chosen, which is
@@ -197,7 +180,7 @@ function ProjectsList() {
   }
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -319,46 +302,45 @@ function ProjectsList() {
         </div>
       )}
 
-      {/* Modal */}
+      {/* The project form, in the panel every form shares (4.4b) */}
       {showForm && (
-        <Modal title={editing ? "Edit Project" : "New Project"} onClose={() => setShowForm(false)}>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <Field label="Title" value={form.title} onChange={f("title")} required placeholder="Website redesign" />
+        <SidePanel
+          title={editing ? "Edit project" : "New project"}
+          submitLabel={editing ? "Save changes" : "Create project"}
+          busy={saving}
+          onClose={() => setShowForm(false)}
+          onSubmit={handleSubmit}
+        >
+          <Field label="Title" value={form.title} onChange={f("title")} required placeholder="Website redesign" />
 
-            <SelectField label="Client" value={form.clientId} onChange={f("clientId")} required>
-              <option value="">Select a client…</option>
-              {clients.map((c) => <option key={c.id} value={c.id}>{c.fullName}</option>)}
-            </SelectField>
+          <SelectField label="Client" value={form.clientId} onChange={f("clientId")} required>
+            <option value="">Select a client…</option>
+            {clients.map((c) => <option key={c.id} value={c.id}>{c.fullName}</option>)}
+          </SelectField>
 
-            <SelectField label="Status" value={form.status} onChange={f("status")}>
-              {STATUSES.filter((s) => s !== "all").map((s) => (
-                <option key={s} value={s}>{statusLabel(s)}</option>
-              ))}
-            </SelectField>
+          <SelectField label="Status" value={form.status} onChange={f("status")}>
+            {STATUSES.filter((s) => s !== "all").map((s) => (
+              <option key={s} value={s}>{statusLabel(s)}</option>
+            ))}
+          </SelectField>
 
-            <TextareaField
-              label="Description"
-              value={form.description}
-              onChange={f("description")}
-              rows={3}
-              placeholder="Project details…"
-            />
+          <TextareaField
+            label="Description"
+            value={form.description}
+            onChange={f("description")}
+            rows={3}
+            placeholder="Project details…"
+          />
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Start date" value={form.startDate} onChange={f("startDate")} type="date" />
-              <Field label="End date" value={form.endDate} onChange={f("endDate")} type="date" />
-            </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Start date" value={form.startDate} onChange={f("startDate")} type="date" />
+            <Field label="End date" value={form.endDate} onChange={f("endDate")} type="date" />
+          </div>
 
-            <Field label={`Budget (${CURRENCY})`} value={form.budget} onChange={f("budget")} type="number" placeholder="0" />
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 text-sm text-ink-soft hover:text-ink hover:bg-ledger rounded-lg transition-colors">Cancel</button>
-              <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-medium bg-ink hover:bg-ink/90 text-paper rounded-lg transition-colors disabled:opacity-60">
-                {saving ? "Saving…" : editing ? "Save changes" : "Create project"}
-              </button>
-            </div>
-          </form>
-        </Modal>
+          {/* Empty, not 0: a budget of zero is a real answer and should not
+              be the one already typed in for you (4.4b). */}
+          <Field label={`Budget (${CURRENCY})`} value={form.budget} onChange={f("budget")} type="number" placeholder="0.00" />
+        </SidePanel>
       )}
 
       {/* Confirm before deleting. Invoices survive: invoice.project is

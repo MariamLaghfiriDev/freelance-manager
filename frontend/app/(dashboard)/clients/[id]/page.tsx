@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import api from "@/lib/axios";
-import { formatMoney } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
 import { statusLabel, statusPill } from "@/lib/status";
 import { isNotFound, showApiError } from "@/lib/api-error";
 import { NotFoundPanel } from "@/components/not-found-panel";
@@ -44,13 +44,6 @@ interface Invoice {
 }
 
 const PAGE = { limit: 100 };
-
-const shortDate = (value: string) =>
-  new Date(value).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
 
 function Detail({ label, value }: { label: string; value: string | null }) {
   return (
@@ -217,7 +210,7 @@ export default function ClientDetailPage({ params }: PageProps<"/clients/[id]">)
                 <span className="min-w-0">
                   <span className="block truncate font-semibold">{p.title}</span>
                   <span className="num block text-sm text-ink-soft">
-                    {p.endDate ? `Ends ${shortDate(p.endDate)}` : "No end date"}
+                    {p.endDate ? `Ends ${formatDate(p.endDate)}` : "No end date"}
                   </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-3">
@@ -267,7 +260,7 @@ export default function ClientDetailPage({ params }: PageProps<"/clients/[id]">)
                 <span className="min-w-0">
                   <span className="num block font-semibold">{inv.invoiceNumber}</span>
                   <span className="num block text-sm text-ink-soft">
-                    Due {shortDate(inv.dueDate)}
+                    Due {formatDate(inv.dueDate)}
                   </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-3">

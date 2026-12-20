@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Logo } from "@/components/Logo";
+import { PAGE_WIDTH } from "@/components/page-width";
 import { NAV, isCurrent } from "@/components/nav-items";
 import { useAuth } from "@/lib/auth-context";
 
@@ -50,13 +51,13 @@ export function TopBar() {
   return (
     <header className="border-b border-rule bg-paper print:hidden">
       {/* Phones: just the brand and a way out. */}
-      <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-3 px-4 py-2.5 md:hidden">
+      <div className={`${PAGE_WIDTH} flex items-center justify-between gap-3 py-2.5 md:hidden`}>
         <Logo className="text-base" />
         <SignOutButton className="h-11" />
       </div>
 
       {/* md and up: logo, the four sections, who is signed in. */}
-      <div className="mx-auto hidden max-w-[1200px] flex-wrap items-center gap-8 px-8 md:flex">
+      <div className={`${PAGE_WIDTH} hidden flex-wrap items-center gap-8 md:flex`}>
         <Logo className="py-4" />
 
         <nav aria-label="App" className="flex flex-1 gap-1 text-[15px]">

@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import api from "@/lib/axios";
-import { formatMoney } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
+import { LogoMark } from "@/components/Logo";
 import { showApiError } from "@/lib/api-error";
 
 interface Invoice {
@@ -30,9 +31,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
 
 
 
-function fmtDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
-}
+
 
 export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/print">) {
   const [id, setId] = useState<string | null>(null);
@@ -72,7 +71,6 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
   return (
     <>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -82,7 +80,11 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
         }
 
         html, body {
-          font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+          /* The app's own typeface, installed with @fontsource — the print
+             view used to pull Inter off Google Fonts, which made the one
+             page a customer actually keeps the only page in a different
+             face, and failed outright with no network (4.4b). */
+          font-family: var(--font-sans);
           background: #f5f4f2;
           color: #1a1a1a;
           -webkit-print-color-adjust: exact;
@@ -165,21 +167,12 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
           align-items: center;
           gap: 8px;
         }
-        .brand-icon {
-          width: 32px;
-          height: 32px;
-          background: #1b2550;
-          border-radius: 8px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-        }
         .brand-name {
-          font-size: 14px;
-          font-weight: 600;
-          color: #6b7280;
-          letter-spacing: 0.02em;
+          font-family: var(--font-display);
+          font-size: 15px;
+          font-weight: 700;
+          color: #1b2550;
+          letter-spacing: -0.01em;
         }
         .invoice-title {
           text-align: right;
@@ -382,12 +375,8 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
           {/* Header */}
           <div className="header">
             <div className="brand">
-              <div className="brand-icon">
-                <svg width="16" height="16" fill="none" stroke="white" strokeWidth={2.2} viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 7h18M3 12h18M3 17h10" />
-                </svg>
-              </div>
-              <span className="brand-name">FreelanceManager</span>
+              <LogoMark size={28} />
+              <span className="brand-name">Freelance Manager</span>
             </div>
             <div className="invoice-title">
               <h1>Invoice</h1>
@@ -415,11 +404,11 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
               <div className="meta-label">Details</div>
               <div className="meta-field">
                 <span className="meta-field-label">Invoice date</span>
-                <span className="meta-field-value">{fmtDate(invoice.createdAt)}</span>
+                <span className="meta-field-value">{formatDate(invoice.createdAt)}</span>
               </div>
               <div className="meta-field">
                 <span className="meta-field-label">Due date</span>
-                <span className="meta-field-value accent">{fmtDate(invoice.dueDate)}</span>
+                <span className="meta-field-value accent">{formatDate(invoice.dueDate)}</span>
               </div>
               {invoice.project && (
                 <div className="meta-field">
@@ -477,8 +466,8 @@ export default function InvoicePrintPage({ params }: PageProps<"/invoices/[id]/p
 
         {/* Footer */}
         <div className="footer">
-          <span className="footer-brand">FreelanceManager</span>
-          <span className="footer-date">Generated on {fmtDate(new Date().toISOString())}</span>
+          <span className="footer-brand">Freelance Manager</span>
+          <span className="footer-date">Generated on {formatDate(new Date().toISOString())}</span>
         </div>
       </div>
     </>

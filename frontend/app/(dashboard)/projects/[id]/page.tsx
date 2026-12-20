@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
-import { CURRENCY, formatMoney } from "@/lib/format";
+import { CURRENCY, formatDate, formatMoney } from "@/lib/format";
 import { statusLabel, statusPill } from "@/lib/status";
 import { stripEmpty, toPatch } from "@/lib/payload";
 import { isNotFound, showApiError } from "@/lib/api-error";
 import { NotFoundPanel } from "@/components/not-found-panel";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field, SelectField, TextareaField } from "@/components/form-fields";
+import { SidePanel } from "@/components/side-panel";
 
 interface Project {
   id: string;
@@ -46,6 +47,11 @@ const CLEARABLE_EXPENSE = ["category"] as const;
 const TASK_STATUSES = ["todo", "in_progress", "done"];
 const PROJECT_STATUSES = ["pending", "in_progress", "completed", "cancelled"];
 
+/**
+ * The one centred dialog left on this page: completing a project with tasks
+ * still open is a question, not a form, so it stays in the middle of the
+ * screen. The task and expense forms moved to SidePanel in 4.4b.
+ */
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/30 p-4 sm:items-center">
@@ -236,38 +242,43 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
   }
 
   return (
-    <div className="max-w-4xl space-y-6">
-      {/* Back */}
-      <Link href="/projects" className="inline-flex items-center gap-1.5 text-sm text-ink-soft hover:text-ink-soft transition-colors">
-        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-        </svg>
-        Projects
-      </Link>
-
-      {/* Project header */}
-      <div className="bg-paper border border-rule rounded-xl shadow-sm px-6 py-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-lg font-semibold text-ink">{project.title}</h1>
+    <div className="space-y-6">
+      {/* Page header. The title sits at container width, not inside the
+          panel, so it starts where the logo does (4.4b). */}
+      <div>
+        <Link href="/projects" className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-soft transition-colors hover:text-ink">
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+          Projects
+        </Link>
+        <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="font-display text-[28px] font-bold tracking-[-0.02em] sm:text-4xl">
+                {project.title}
+              </h1>
               <span className={statusPill(project.status)}>
                 {statusLabel(project.status)}
               </span>
             </div>
-            {project.client && <p className="text-sm text-ink-soft mt-0.5">{project.client.fullName}</p>}
-            {project.description && <p className="text-sm text-ink-soft mt-2">{project.description}</p>}
+            {project.client && <p className="mt-1.5 text-ink-soft">{project.client.fullName}</p>}
           </div>
           {project.budget && (
             <div className="shrink-0 sm:text-right">
-              <p className="text-xs text-ink-soft">Budget</p>
-              <p className="text-lg font-semibold text-ink">{formatMoney(project.budget)}</p>
+              <p className="text-sm text-ink-soft">Budget</p>
+              <p className="num font-display text-2xl font-bold text-ink">{formatMoney(project.budget)}</p>
             </div>
           )}
         </div>
+      </div>
+
+      {/* What you can do to the project, and what it says about itself */}
+      <div className="bg-paper border border-rule rounded-xl shadow-sm px-6 py-5">
+        {project.description && <p className="text-ink-soft">{project.description}</p>}
 
         {/* Status: change it here instead of going back to the Edit form. */}
-        <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-rule pt-4">
+        <div className={`flex flex-wrap items-end gap-3 ${project.description ? "mt-4 border-t border-rule pt-4" : ""}`}>
           <div className="space-y-1.5">
             <label htmlFor="project-status" className="block text-[13px] font-medium text-ink-soft">
               Status
@@ -304,8 +315,8 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
         </div>
         {(project.startDate || project.endDate) && (
           <div className="flex flex-wrap gap-x-6 gap-y-1 mt-4 pt-4 border-t border-rule text-xs text-ink-soft">
-            {project.startDate && <span>Start: <span className="text-ink-soft">{new Date(project.startDate).toLocaleDateString()}</span></span>}
-            {project.endDate && <span>End: <span className="text-ink-soft">{new Date(project.endDate).toLocaleDateString()}</span></span>}
+            {project.startDate && <span>Start: <span className="text-ink-soft">{formatDate(project.startDate)}</span></span>}
+            {project.endDate && <span>End: <span className="text-ink-soft">{formatDate(project.endDate)}</span></span>}
           </div>
         )}
       </div>
@@ -366,7 +377,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
                       </span>
                     </td>
                     <td className="px-5 py-3.5 text-ink-soft text-xs">
-                      {t.dueDate ? new Date(t.dueDate).toLocaleDateString() : "—"}
+                      {formatDate(t.dueDate)}
                     </td>
                     <td className="px-5 py-3.5">
                       <div className="flex items-center justify-end gap-2">
@@ -417,7 +428,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
                     <tr key={ex.id} className="hover:bg-ledger/60 transition-colors">
                       <td className="px-5 py-3.5 font-medium text-ink">{ex.description}</td>
                       <td className="px-5 py-3.5 text-ink-soft">{ex.category ?? "—"}</td>
-                      <td className="px-5 py-3.5 text-ink-soft text-xs">{new Date(ex.date).toLocaleDateString()}</td>
+                      <td className="px-5 py-3.5 text-ink-soft text-xs">{formatDate(ex.date)}</td>
                       <td className="px-5 py-3.5 font-medium text-ink">{formatMoney(ex.amount)}</td>
                       <td className="px-5 py-3.5">
                         <div className="flex items-center justify-end gap-2">
@@ -466,50 +477,46 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
         </Modal>
       )}
 
-      {/* Task Modal */}
+      {/* Task form */}
       {showTaskForm && (
-        <Modal title={editingTask ? "Edit Task" : "Add Task"} onClose={() => setShowTaskForm(false)}>
-          <form onSubmit={handleTaskSubmit} className="space-y-4">
-            <Field label="Title" value={taskForm.title} onChange={(v) => setTaskForm((p) => ({ ...p, title: v }))} required placeholder="Task name" />
-            <SelectField label="Status" value={taskForm.status} onChange={(v) => setTaskForm((p) => ({ ...p, status: v }))}>
-              {TASK_STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
-            </SelectField>
-            <Field label="Due date" value={taskForm.dueDate} onChange={(v) => setTaskForm((p) => ({ ...p, dueDate: v }))} type="date" />
-            <TextareaField
-              label="Description"
-              value={taskForm.description}
-              onChange={(v) => setTaskForm((p) => ({ ...p, description: v }))}
-              rows={2}
-              placeholder="Optional details…"
-            />
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowTaskForm(false)} className="px-4 py-2 text-sm text-ink-soft hover:bg-ledger rounded-lg transition-colors">Cancel</button>
-              <button type="submit" disabled={savingTask} className="px-4 py-2 text-sm font-medium bg-ink hover:bg-ink/90 text-paper rounded-lg transition-colors disabled:opacity-60">
-                {savingTask ? "Saving…" : editingTask ? "Save changes" : "Add task"}
-              </button>
-            </div>
-          </form>
-        </Modal>
+        <SidePanel
+          title={editingTask ? "Edit task" : "Add task"}
+          submitLabel={editingTask ? "Save changes" : "Add task"}
+          busy={savingTask}
+          onClose={() => setShowTaskForm(false)}
+          onSubmit={handleTaskSubmit}
+        >
+          <Field label="Title" value={taskForm.title} onChange={(v) => setTaskForm((p) => ({ ...p, title: v }))} required placeholder="Task name" />
+          <SelectField label="Status" value={taskForm.status} onChange={(v) => setTaskForm((p) => ({ ...p, status: v }))}>
+            {TASK_STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
+          </SelectField>
+          <Field label="Due date" value={taskForm.dueDate} onChange={(v) => setTaskForm((p) => ({ ...p, dueDate: v }))} type="date" />
+          <TextareaField
+            label="Description"
+            value={taskForm.description}
+            onChange={(v) => setTaskForm((p) => ({ ...p, description: v }))}
+            rows={2}
+            placeholder="Optional details…"
+          />
+        </SidePanel>
       )}
 
-      {/* Expense Modal */}
+      {/* Expense form */}
       {showExpenseForm && (
-        <Modal title={editingExpense ? "Edit Expense" : "Log Expense"} onClose={() => setShowExpenseForm(false)}>
-          <form onSubmit={handleExpenseSubmit} className="space-y-4">
-            <Field label="Description" value={expenseForm.description} onChange={(v) => setExpenseForm((p) => ({ ...p, description: v }))} required placeholder="Software license" />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label={`Amount (${CURRENCY})`} value={expenseForm.amount} onChange={(v) => setExpenseForm((p) => ({ ...p, amount: v }))} type="number" required placeholder="0" />
-              <Field label="Date" value={expenseForm.date} onChange={(v) => setExpenseForm((p) => ({ ...p, date: v }))} type="date" required />
-            </div>
-            <Field label="Category" value={expenseForm.category} onChange={(v) => setExpenseForm((p) => ({ ...p, category: v }))} placeholder="e.g. Software, Travel" />
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowExpenseForm(false)} className="px-4 py-2 text-sm text-ink-soft hover:bg-ledger rounded-lg transition-colors">Cancel</button>
-              <button type="submit" disabled={savingExpense} className="px-4 py-2 text-sm font-medium bg-ink hover:bg-ink/90 text-paper rounded-lg transition-colors disabled:opacity-60">
-                {savingExpense ? "Saving…" : editingExpense ? "Save changes" : "Log expense"}
-              </button>
-            </div>
-          </form>
-        </Modal>
+        <SidePanel
+          title={editingExpense ? "Edit expense" : "Log expense"}
+          submitLabel={editingExpense ? "Save changes" : "Log expense"}
+          busy={savingExpense}
+          onClose={() => setShowExpenseForm(false)}
+          onSubmit={handleExpenseSubmit}
+        >
+          <Field label="Description" value={expenseForm.description} onChange={(v) => setExpenseForm((p) => ({ ...p, description: v }))} required placeholder="Software license" />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={`Amount (${CURRENCY})`} value={expenseForm.amount} onChange={(v) => setExpenseForm((p) => ({ ...p, amount: v }))} type="number" required placeholder="0.00" />
+            <Field label="Date" value={expenseForm.date} onChange={(v) => setExpenseForm((p) => ({ ...p, date: v }))} type="date" required />
+          </div>
+          <Field label="Category" value={expenseForm.category} onChange={(v) => setExpenseForm((p) => ({ ...p, category: v }))} placeholder="e.g. Software, Travel" />
+        </SidePanel>
       )}
 
       {/* Confirm before deleting a task or an expense */}

@@ -317,7 +317,7 @@ await step(page, "add an expense of 25.5 and check it reads 25.50 MAD", async ()
   await page.getByRole("button", { name: /Expenses \(/ }).click();
   await page.getByRole("button", { name: /^Add Expense$/ }).click();
   await page.getByPlaceholder("Software license").fill("Hosting");
-  await page.getByPlaceholder("0").fill("25.5");
+  await page.getByLabel("Amount (MAD) *", { exact: true }).fill("25.5");
   await page.locator('input[type="date"]').fill("2026-12-01");
   await page.getByRole("button", { name: /^Log expense$/ }).click();
   const msg = await toast(page);
@@ -983,6 +983,236 @@ await step(page, "the dashboard flags an overdue invoice and links to it", async
   await page.setViewportSize({ width: 1440, height: 900 });
 
   return `"${rowText.slice(0, 60)}…" opens the invoice; screenshots at 1440 and 390`;
+});
+await dismissToasts(page);
+
+// --------------------------------------------------------------- 4.4b
+// One container: the logo in the top bar and the page's own heading start at
+// the same x on every page, at both sizes. Every page used to set its own
+// max-width, so each one began somewhere different.
+
+await step(page, "every page lines its title up with the logo", async () => {
+  const pages = [
+    ["dashboard", `${WEB}/dashboard`],
+    ["clients", `${WEB}/clients`],
+    ["projects", `${WEB}/projects`],
+    ["project", `${WEB}${projectPath}`],
+    ["invoices", `${WEB}/invoices`],
+    ["invoice", `${WEB}${invoicePath}`],
+  ];
+
+  const report = [];
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    for (const [name, url] of pages) {
+      await openPage(page, url);
+      await dismissToasts(page);
+      await hideDevOverlay(page);
+
+      const edges = await page.evaluate(() => {
+        const header = document.querySelector("header");
+        // The logo is the first link in the bar that is actually on screen —
+        // the bar renders a phone row and a desktop row, one of them hidden.
+        const logo = [...header.querySelectorAll('a[href="/"]')].find(
+          (el) => el.getBoundingClientRect().width > 0,
+        );
+        const main = document.querySelector("main");
+        const heading = main.querySelector("h1");
+        if (!logo || !heading) return null;
+        return {
+          logo: logo.getBoundingClientRect().left,
+          heading: heading.getBoundingClientRect().left,
+        };
+      });
+
+      if (!edges) throw new Error(`${name} at ${width}px: no logo or no h1`);
+      const drift = Math.abs(edges.logo - edges.heading);
+      if (drift > 1) {
+        throw new Error(
+          `${name} at ${width}px: the title starts at ${Math.round(edges.heading)}px, the logo at ${Math.round(edges.logo)}px`,
+        );
+      }
+      const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+      if (scrollWidth > width) {
+        throw new Error(`${name} at ${width}px: scrollWidth ${scrollWidth}`);
+      }
+    }
+    report.push(`${width}px: ${pages.length} pages aligned`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // The four 1440px screenshots for the step's record.
+  for (const [name, url] of [
+    ["dashboard", `${WEB}/dashboard`],
+    ["clients", `${WEB}/clients`],
+    ["projects", `${WEB}/projects`],
+    ["invoice", `${WEB}${invoicePath}`],
+  ]) {
+    await openPage(page, url);
+    await dismissToasts(page);
+    await hideDevOverlay(page);
+    await page.screenshot({ path: join(SHOTS, `width-${name}-1440.png`), fullPage: true });
+  }
+
+  return report.join(", ") + "; 4 screenshots at 1440";
+});
+await dismissToasts(page);
+
+// One date format everywhere: "20 Dec 2026", never 12/31/2026.
+await step(page, "every date reads the same way", async () => {
+  const DMY = /\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}\b/;
+  // A slashed date is the format this step exists to rule out. The greeting
+  // keeps its long form ("Sunday, 20 December 2026"), which is neither.
+  const SLASHED = /\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/;
+
+  const seen = [];
+  for (const [name, url, reveal] of [
+    // The run's project has no start or end date; its dated row is the
+    // expense, which lives behind the Expenses tab.
+    ["project expenses", `${WEB}${projectPath}`, /Expenses \(/],
+    ["invoices", `${WEB}/invoices`, null],
+    ["invoice", `${WEB}${invoicePath}`, null],
+    ["print view", `${WEB}${invoicePath}/print`, null],
+  ]) {
+    await openPage(page, url);
+    await dismissToasts(page);
+    await hideDevOverlay(page);
+    if (reveal) await page.getByRole("button", { name: reveal }).click();
+    const text = (await page.evaluate(() => document.body.innerText)).replace(/\s+/g, " ");
+    const slashed = text.match(SLASHED);
+    if (slashed) throw new Error(`${name} still shows "${slashed[0]}"`);
+    const found = text.match(DMY);
+    if (!found) throw new Error(`${name} shows no date in "20 Dec 2026" form`);
+    seen.push(`${name} "${found[0]}"`);
+  }
+
+  // And the one deliberate exception is still the long form.
+  await openPage(page, `${WEB}/dashboard`);
+  await dismissToasts(page);
+  const greeting = await page.evaluate(() => document.body.innerText);
+  if (!/\b\d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December) \d{4}\b/.test(greeting)) {
+    throw new Error("the dashboard greeting lost its long date");
+  }
+  return seen.join(", ") + "; dashboard keeps the long form";
+});
+await dismissToasts(page);
+
+// One brand: the invoice and its print view say "Freelance Manager", with a
+// space, and carry the same mark as the top bar.
+await step(page, "the invoice and print view carry one brand", async () => {
+  for (const [name, url] of [
+    ["invoice", `${WEB}${invoicePath}`],
+    ["print view", `${WEB}${invoicePath}/print`],
+  ]) {
+    await openPage(page, url);
+    await dismissToasts(page);
+    await hideDevOverlay(page);
+    const text = await page.evaluate(() => document.body.innerText);
+    if (text.includes("FreelanceManager")) {
+      throw new Error(`${name} still says "FreelanceManager" without the space`);
+    }
+    if (!text.includes("Freelance Manager")) {
+      throw new Error(`${name} does not name the app at all`);
+    }
+    // The top bar's mark: a folded invoice corner, the one path it is drawn
+    // from. The old invoice icon was three lines in a rounded square.
+    const marks = await page.evaluate(() =>
+      [...document.querySelectorAll("svg path")].filter((p) =>
+        (p.getAttribute("d") ?? "").startsWith("M5 2h11l6 6v16H5z"),
+      ).length,
+    );
+    if (marks === 0) throw new Error(`${name} does not use the top bar's logo`);
+  }
+  return 'both say "Freelance Manager" and use the folded-corner mark';
+});
+await dismissToasts(page);
+
+// Money boxes start empty, so a budget of 0 is something you chose.
+await step(page, "money inputs start empty with a 0.00 placeholder", async () => {
+  const checks = [];
+
+  await openPage(page, `${WEB}/projects`);
+  await dismissToasts(page);
+  await page.getByRole("button", { name: /^New Project$/ }).click();
+  const budget = page.getByLabel("Budget (MAD)", { exact: true });
+  await budget.waitFor({ state: "visible", timeout: 10000 });
+  if ((await budget.inputValue()) !== "") {
+    throw new Error(`budget starts at "${await budget.inputValue()}"`);
+  }
+  if ((await budget.getAttribute("placeholder")) !== "0.00") {
+    throw new Error(`budget placeholder is "${await budget.getAttribute("placeholder")}"`);
+  }
+  checks.push("budget");
+  await page.getByRole("button", { name: /^Cancel$/ }).click();
+
+  await openPage(page, `${WEB}${projectPath}`);
+  await dismissToasts(page);
+  await page.getByRole("button", { name: /Expenses \(/ }).click();
+  await page.getByRole("button", { name: /^Add Expense$/ }).click();
+  const amount = page.getByLabel("Amount (MAD) *", { exact: true });
+  await amount.waitFor({ state: "visible", timeout: 10000 });
+  if ((await amount.inputValue()) !== "") {
+    throw new Error(`expense amount starts at "${await amount.inputValue()}"`);
+  }
+  checks.push("expense amount");
+  await page.getByRole("button", { name: /^Cancel$/ }).click();
+
+  await openPage(page, `${WEB}/invoices`);
+  await dismissToasts(page);
+  await page.getByRole("button", { name: /^New Invoice$/ }).click();
+  const price = page.getByLabel("Unit price (MAD), line 1 *", { exact: true });
+  await price.waitFor({ state: "visible", timeout: 10000 });
+  if ((await price.inputValue()) !== "") {
+    throw new Error(`unit price starts at "${await price.inputValue()}"`);
+  }
+  const qty = page.getByLabel("Quantity, line 1 *", { exact: true });
+  if ((await qty.inputValue()) !== "1") {
+    throw new Error(`quantity starts at "${await qty.inputValue()}", expected 1`);
+  }
+  checks.push("unit price (quantity still 1)");
+  await page.getByRole("button", { name: /^Cancel$/ }).click();
+
+  return checks.join(", ") + " all start empty";
+});
+await dismissToasts(page);
+
+// Every form is the same panel now: the project, task and expense forms are
+// no longer centred modals.
+await step(page, "the project, task and expense forms are side panels", async () => {
+  const opened = [];
+
+  const panelShape = async (what) => {
+    const panel = page.getByRole("dialog").first();
+    await panel.waitFor({ state: "visible", timeout: 10000 });
+    const box = await panel.boundingBox();
+    const view = page.viewportSize();
+    // A panel reaches the right edge of the window; a centred modal does not.
+    const gap = view.width - (box.x + box.width);
+    if (gap > 2) throw new Error(`the ${what} form sits ${Math.round(gap)}px from the right edge`);
+    if (Math.round(box.height) < view.height - 2) {
+      throw new Error(`the ${what} form is ${Math.round(box.height)}px of ${view.height} tall`);
+    }
+    // Escape closes it, like every other panel.
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "detached", timeout: 5000 });
+    opened.push(what);
+  };
+
+  await openPage(page, `${WEB}/projects`);
+  await dismissToasts(page);
+  await page.getByRole("button", { name: /^New Project$/ }).click();
+  await panelShape("project");
+
+  await openPage(page, `${WEB}${projectPath}`);
+  await dismissToasts(page);
+  await page.getByRole("button", { name: /^Add Task$/ }).click();
+  await panelShape("task");
+
+  await page.getByRole("button", { name: /Expenses \(/ }).click();
+  await page.getByRole("button", { name: /^Add Expense$/ }).click();
+  await panelShape("expense");
+
+  return `${opened.join(", ")} — all full-height panels against the right edge, Escape closes each`;
 });
 await dismissToasts(page);
 

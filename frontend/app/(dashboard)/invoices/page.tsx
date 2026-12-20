@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
-import { CURRENCY, formatMoney } from "@/lib/format";
+import { CURRENCY, formatDate, formatMoney } from "@/lib/format";
 import { statusLabel, statusPill } from "@/lib/status";
 import { stripEmpty, toPatch } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
@@ -13,7 +13,12 @@ import { Field, SelectField, TextareaField } from "@/components/form-fields";
 
 interface Client { id: string; fullName: string; }
 interface Project { id: string; title: string; }
-interface InvoiceItem { description: string; quantity: number; unitPrice: number; }
+/**
+ * `unitPrice` is the text in the box, not a number: a money field starts
+ * empty rather than pre-filled with 0 (roadmap 4.4b), and "" is not a
+ * number. It is parsed on submit, where it is validated anyway.
+ */
+interface InvoiceItem { description: string; quantity: number; unitPrice: string; }
 interface Invoice {
   id: string;
   invoiceNumber: string;
@@ -31,7 +36,7 @@ const STATUSES = ["all", "draft", "sent", "paid", "overdue"];
 /** The tabs add "all" on top of the real statuses. */
 const filterLabel = (s: string) => (s === "all" ? "All" : statusLabel(s));
 
-const EMPTY_ITEM: InvoiceItem = { description: "", quantity: 1, unitPrice: 0 };
+const EMPTY_ITEM: InvoiceItem = { description: "", quantity: 1, unitPrice: "" };
 
 /** Emptying one of these in the edit form clears it on the server. */
 const CLEARABLE = ["notes", "projectId"] as const;
@@ -125,7 +130,7 @@ export default function InvoicesPage() {
       status: inv.status,
       notes: inv.notes ?? "",
     });
-    setItems(inv.items.length > 0 ? inv.items.map((i) => ({ description: i.description, quantity: i.quantity, unitPrice: i.unitPrice })) : [{ ...EMPTY_ITEM }]);
+    setItems(inv.items.length > 0 ? inv.items.map((i) => ({ description: i.description, quantity: i.quantity, unitPrice: String(i.unitPrice) })) : [{ ...EMPTY_ITEM }]);
     setItemsError("");
     setShowForm(true);
   }
@@ -135,20 +140,26 @@ export default function InvoicesPage() {
     setItems((prev) => prev.map((item, i) => {
       if (i !== idx) return item;
       if (key === "description") return { ...item, description: val };
-      // quantity must be a whole number, unit price at most 2 decimals,
-      // otherwise the API rejects the line with a 400.
+      // The unit price is kept as typed, so the box can be empty while you
+      // are still filling it in; submit is where it has to be a number.
+      if (key === "unitPrice") return { ...item, unitPrice: val };
+      // Quantity must be a whole number, or the API rejects the line (400).
       const n = Number(val);
-      if (!Number.isFinite(n)) return { ...item, [key]: 0 };
-      return key === "quantity"
-        ? { ...item, quantity: Math.trunc(n) }
-        : { ...item, unitPrice: Math.round(n * 100) / 100 };
+      if (!Number.isFinite(n)) return { ...item, quantity: 0 };
+      return { ...item, quantity: Math.trunc(n) };
     }));
   }
 
   function addItem() { setItems((prev) => [...prev, { ...EMPTY_ITEM }]); }
   function removeItem(idx: number) { setItems((prev) => prev.filter((_, i) => i !== idx)); }
 
-  const itemsTotal = items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
+  /** The unit price as the API will read it: at most 2 decimals, 0 if blank. */
+  const priceOf = (item: InvoiceItem) => {
+    const n = Number(item.unitPrice);
+    return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+  };
+
+  const itemsTotal = items.reduce((s, i) => s + i.quantity * priceOf(i), 0);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -159,7 +170,7 @@ export default function InvoicesPage() {
           ? "All items need a description"
           : items.some((i) => !Number.isInteger(i.quantity) || i.quantity < 1)
             ? "Quantity must be a whole number, 1 or more"
-            : items.some((i) => !(i.unitPrice > 0))
+            : items.some((i) => !(priceOf(i) > 0))
               ? "Unit price must be greater than 0"
               : "";
     if (itemsProblem) {
@@ -177,14 +188,20 @@ export default function InvoicesPage() {
       status: form.status,
       notes: form.notes,
     };
+    // The unit price is held as typed; the API wants a number.
+    const lines = items.map((i) => ({
+      description: i.description,
+      quantity: i.quantity,
+      unitPrice: priceOf(i),
+    }));
     try {
       if (editing) {
         // Choosing "None" for the project unlinks it, instead of silently
         // leaving the old one in place.
-        await api.patch(`/invoices/${editing.id}`, { ...toPatch(body, CLEARABLE), items });
+        await api.patch(`/invoices/${editing.id}`, { ...toPatch(body, CLEARABLE), items: lines });
         toast.success("Invoice updated");
       } else {
-        await api.post("/invoices", { ...stripEmpty(body), items });
+        await api.post("/invoices", { ...stripEmpty(body), items: lines });
         toast.success("Invoice created");
       }
       setShowForm(false);
@@ -205,7 +222,7 @@ export default function InvoicesPage() {
   }
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -263,7 +280,7 @@ export default function InvoicesPage() {
                     </Link>
                   </td>
                   <td className="px-5 py-3.5 text-ink-soft">{inv.client?.fullName ?? "—"}</td>
-                  <td className="px-5 py-3.5 text-ink-soft text-xs">{new Date(inv.dueDate).toLocaleDateString()}</td>
+                  <td className="px-5 py-3.5 text-ink-soft text-xs">{formatDate(inv.dueDate)}</td>
                   <td className="px-5 py-3.5 font-medium text-ink">{formatMoney(inv.totalAmount)}</td>
                   <td className="px-5 py-3.5">
                     <span className={statusPill(inv.status)}>
@@ -369,7 +386,7 @@ export default function InvoicesPage() {
                       <label htmlFor={`${itemsId}-${idx}-unitPrice`} className="sr-only">
                         Unit price ({CURRENCY}), line {idx + 1} *
                       </label>
-                      <input id={`${itemsId}-${idx}-unitPrice`} type="number" min="0.01" step="0.01" required value={item.unitPrice} onChange={(e) => updateItem(idx, "unitPrice", e.target.value)}
+                      <input id={`${itemsId}-${idx}-unitPrice`} type="number" min="0.01" step="0.01" required placeholder="0.00" value={item.unitPrice} onChange={(e) => updateItem(idx, "unitPrice", e.target.value)}
                         aria-invalid={itemsError ? true : undefined}
                         aria-describedby={itemsError ? itemsErrorId : undefined}
                         className="w-full px-3 py-2.5 text-sm text-ink text-right outline-none focus:bg-ledger transition" />
