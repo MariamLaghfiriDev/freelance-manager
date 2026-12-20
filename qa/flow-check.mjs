@@ -23,10 +23,26 @@ const HEADED = process.argv.includes("--headed");
 const SHOTS = join(dirname(fileURLToPath(import.meta.url)), "screenshots");
 mkdirSync(SHOTS, { recursive: true });
 
-// Roadmap 3.2 raised the global limit to 120/min per route and kept 5/min only
-// on /auth/login and /auth/register, so the writes no longer need pacing; the
-// last step deliberately spends the auth budget to check the 429 message.
+// Roadmap 3.2 raised the global limit to 120/min per route and kept a strict
+// limit on /auth/login and /auth/register. Only four steps go through the
+// sign-in form — signing in, signing out, a wrong password and the 429
+// message — and the 429 one runs last, because proving the limit works means
+// spending it. Everything else reuses the session saved after the first
+// sign-in, so a run no longer queues up behind its own logins.
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Where the API is, for the one session this suite mints directly. */
+const API = process.argv.find((a) => a.startsWith("--api="))?.split("=")[1]
+  ?? "http://localhost:3001";
+
+/**
+ * The server's sign-in limit, which the last step proves. Backend default is
+ * 5; set AUTH_RATE_LIMIT on both the API and this run to use another number.
+ */
+const AUTH_LIMIT = (() => {
+  const n = Number(process.env.AUTH_RATE_LIMIT);
+  return Number.isInteger(n) && n > 0 ? n : 5;
+})();
 
 const stamp = Date.now();
 const user = { name: "Flow Check", email: `flow${stamp}@example.com`, password: "flowpass1" };
@@ -82,29 +98,23 @@ async function toast(page) {
   }
 }
 
-/**
- * Open a page, and if the list request was rate limited wait for the window to
- * roll over and try again. After roadmap 3.2 this should never fire on a list
- * route; it stays as a safety net so a 429 can't look like a broken page.
- */
-async function openPage(page, url, attempt = 0) {
+/** Open a page, and fail loudly if the API turned the request away. */
+async function openPage(page, url) {
   await page.goto(url, { waitUntil: "networkidle" });
   const toasts = page.locator('[role="status"]');
   if (await toasts.count()) {
-    const text = await toasts.first().innerText();
-    if (/too many attempts|failed to load/i.test(text) && attempt < 2) {
-      console.log(`      (rate limited loading ${url} — waiting 61s)`);
-      await dismissToasts(page);
-      await wait(61000);
-      return openPage(page, url, attempt + 1);
+    const text = (await toasts.first().innerText()).trim();
+    // List routes allow 120/min and this suite never approaches that, so a
+    // 429 here means something is wrong rather than something to wait out.
+    if (/too many attempts/i.test(text)) {
+      throw new Error(`${url} was rate limited: "${text}"`);
     }
   }
 }
 
 /**
- * Sign in as the run's user, waiting out /auth/login's 5/min limit if it is
- * already spent — the last step of this suite deliberately exhausts it, so a
- * re-run inside the same minute starts throttled through no fault of the app.
+ * Sign in through the form. Only the steps that are about signing in use
+ * this; everything else restores the saved session instead.
  */
 async function signIn(page, attempt = 0) {
   await page.getByPlaceholder("you@example.com").fill(user.email);
@@ -127,10 +137,30 @@ async function signIn(page, attempt = 0) {
   if (outcome === "landed") return;
 
   const msg = outcome === "toast" ? await toast(page) : "";
-  if (/too many attempts/i.test(msg) && attempt < 2) {
-    console.log("      (sign-in rate limited — waiting 61s)");
+  // The suite spends the sign-in budget only in the last step, so being
+  // throttled here means a previous run finished moments ago. Wait once, in
+  // 5s steps rather than a flat minute, and say so.
+  if (/too many attempts/i.test(msg) && attempt < 1) {
+    // The only way a run starts throttled is that the previous run's last
+    // step just spent the window proving the limit works. Raising
+    // AUTH_RATE_LIMIT on the API removes this wait entirely.
+    console.log(
+      `      (the previous run's rate-limit step spent the ${AUTH_LIMIT}/min sign-in budget;` +
+        " start the API with AUTH_RATE_LIMIT=50 to skip this)",
+    );
+    process.stdout.write("      waiting for the window");
     await dismissToasts(page);
-    await wait(61000);
+    for (let waited = 0; waited < 70000; waited += 5000) {
+      await wait(5000);
+      process.stdout.write(".");
+      const probe = await fetch(`${API}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: `probe${Date.now()}@example.com`, password: "nope" }),
+      }).catch(() => null);
+      if (probe && probe.status !== 429) break;
+    }
+    console.log(" clear)");
     await page.goto(`${WEB}/login`, { waitUntil: "networkidle" });
     return signIn(page, attempt + 1);
   }
@@ -138,6 +168,68 @@ async function signIn(page, attempt = 0) {
   if (await landed === "timeout") {
     throw new Error(`sign-in stayed on ${new URL(page.url()).pathname}${msg ? ` — toast: "${msg}"` : ""}`);
   }
+}
+
+/**
+ * The signed-in session, saved once and restored by every step that needs to
+ * be signed in but is not testing signing in.
+ *
+ * Playwright's storageState is both halves of this app's session: the `token`
+ * cookie that proxy.ts reads, and the localStorage the client reads.
+ */
+let savedSession = null;
+
+async function saveSession(context) {
+  savedSession = await context.storageState();
+  return savedSession;
+}
+
+/**
+ * Put the saved session back, without touching /auth/login. Cookies go on the
+ * context; localStorage has to be written from a page on the origin, so this
+ * loads /login first — which is still a plain page while no cookie is set.
+ */
+async function restoreSession(context, page) {
+  if (!savedSession) throw new Error("no session was saved to restore");
+  await page.goto(`${WEB}/login`, { waitUntil: "domcontentloaded" });
+  const origin = savedSession.origins?.[0];
+  if (origin?.localStorage?.length) {
+    await page.evaluate((items) => {
+      for (const { name, value } of items) localStorage.setItem(name, value);
+    }, origin.localStorage);
+  }
+  await context.addCookies(savedSession.cookies);
+}
+
+/**
+ * A second signed-in account without going near the sign-in form.
+ *
+ * POST /auth/register answers with a token, so a test that only needs to *be*
+ * somebody else can register and use that token directly. /auth/register has
+ * its own counter, so this costs nothing on the sign-in one.
+ */
+async function registerSession(context, page, account) {
+  const res = await fetch(`${API}/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(account),
+  });
+  if (!res.ok) {
+    throw new Error(`register ${account.email} answered ${res.status}`);
+  }
+  const { token, user: who } = await res.json();
+  if (!token) throw new Error("register returned no token");
+
+  await page.goto(`${WEB}/login`, { waitUntil: "domcontentloaded" });
+  await page.evaluate(
+    ([t, u]) => {
+      localStorage.setItem("token", t);
+      localStorage.setItem("user", JSON.stringify(u));
+    },
+    [token, who ?? { email: account.email, fullName: account.fullName }],
+  );
+  await context.addCookies([{ name: "token", value: token, url: WEB }]);
+  return token;
 }
 
 async function tokenCookie(context) {
@@ -248,8 +340,71 @@ await dismissToasts(page);
 
 await step(page, "sign in", async () => {
   await signIn(page);
-  return "landed on /dashboard";
+  // Every later step that just needs to be signed in restores this instead
+  // of going through the form again.
+  const saved = await saveSession(context);
+  const cookie = saved.cookies.find((c) => c.name === "token");
+  if (!cookie?.value) throw new Error("signed in but no token cookie to save");
+  return "landed on /dashboard, session saved for the rest of the run";
 }, { expected: /Failed to load resource.*429/i });
+await dismissToasts(page);
+
+// ---------------------------------------------------------------- 3.1
+// The two other steps that go through the sign-in form run here, early: each
+// spends one attempt, and the last step of the suite needs a clear window to
+// prove the limit. Everything between them and it restores the saved session
+// instead of signing in again.
+
+await step(page, "wrong password shows an error without reloading", async () => {
+  // These two steps run while the session from the step above is still live,
+  // and proxy.ts sends a signed-in visitor away from /login. Start from a
+  // clean slate; the saved session is restored once they are done.
+  await context.clearCookies();
+  await page.goto(`${WEB}/login`, { waitUntil: "domcontentloaded" });
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${WEB}/login`, { waitUntil: "networkidle" });
+  // If the page reloads, this marker disappears.
+  await page.evaluate(() => { window.__noReload = true; });
+
+  await page.getByPlaceholder("you@example.com").fill(user.email);
+  await page.locator('input[type="password"]').fill("definitely-wrong");
+  await page.getByRole("button", { name: /sign in/i }).click();
+
+  const msg = await toast(page);
+  if (!/invalid|password|too many/i.test(msg)) throw new Error(`unexpected toast: "${msg || "(none)"}"`);
+  const survived = await page.evaluate(() => window.__noReload === true);
+  if (!survived) throw new Error("the page reloaded instead of showing the error");
+  if (new URL(page.url()).pathname !== "/login") throw new Error(`navigated to ${new URL(page.url()).pathname}`);
+  return `toast: "${msg}" — still on /login, no reload`;
+}, { expected: /Failed to load resource.*401/i });
+await dismissToasts(page);
+
+await step(page, "sign in, then Sign out clears the cookie", async () => {
+  await signIn(page);
+  const signedIn = await tokenCookie(context);
+  if (!signedIn?.value) throw new Error("no token cookie after signing in");
+
+  await page.getByRole("button", { name: /^Sign out$/ }).click();
+  await page.waitForURL(/\/login/, { timeout: 10000 });
+  await page.waitForTimeout(1000); // a stale cookie would bounce us back here
+  if (new URL(page.url()).pathname !== "/login") throw new Error(`bounced to ${new URL(page.url()).pathname}`);
+  const after = await tokenCookie(context);
+  if (after && after.value) throw new Error(`token cookie survived sign-out: "${after.value}"`);
+  return "/dashboard -> Sign out -> /login, cookie gone, no bounce back";
+}, { expected: /Failed to load resource.*429/i });
+await dismissToasts(page);
+
+await step(page, "the saved session signs you back in without the form", async () => {
+  await restoreSession(context, page);
+  await openPage(page, `${WEB}/dashboard`);
+  await dismissToasts(page);
+  if (!/\/dashboard/.test(page.url())) {
+    throw new Error(`the restored session landed on ${new URL(page.url()).pathname}`);
+  }
+  const cookie = await tokenCookie(context);
+  if (!cookie?.value) throw new Error("no token cookie after restoring");
+  return "cookie and localStorage put back, /dashboard loads, no /auth/login call";
+}, { expected: /Failed to load resource.*401/i });
 await dismissToasts(page);
 
 await step(page, "add a client with only a name", async () => {
@@ -1392,21 +1547,20 @@ await step(page, "a neutral status pill is visible wherever it appears", async (
 await dismissToasts(page);
 
 await step(page, "a brand-new account sees the empty state", async () => {
-  // A second account of its own: no clients, no projects, no invoices.
-  const fresh = { email: `fresh${stamp}@example.com`, password: "flowpass1" };
+  // A second account of its own: no clients, no projects, no invoices. The
+  // account is registered through the API and its token used directly — this
+  // step is about the empty dashboard, not about the sign-in form, and the
+  // form's budget belongs to the last step.
+  const fresh = {
+    fullName: "Fresh Start",
+    email: `fresh${stamp}@example.com`,
+    password: "flowpass1",
+  };
   const context2 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page2 = await context2.newPage();
   try {
-    await page2.goto(`${WEB}/register`, { waitUntil: "networkidle" });
-    await page2.getByLabel("Full name *", { exact: true }).fill("Fresh Start");
-    await page2.getByLabel("Email address *", { exact: true }).fill(fresh.email);
-    await page2.getByLabel("Password *", { exact: true }).fill(fresh.password);
-    await page2.getByRole("button", { name: /create account/i }).click();
-    await page2.waitForURL(/\/login/, { timeout: 15000 });
-
-    await page2.getByPlaceholder("you@example.com").fill(fresh.email);
-    await page2.locator('input[type="password"]').fill(fresh.password);
-    await page2.getByRole("button", { name: /sign in/i }).click();
+    await registerSession(context2, page2, fresh);
+    await page2.goto(`${WEB}/dashboard`, { waitUntil: "networkidle" });
     await page2.waitForURL(/\/dashboard/, { timeout: 15000 });
 
     const cta = page2.getByRole("link", { name: "Add your first client" });
@@ -1621,43 +1775,35 @@ await step(page, "expired session: a stale token lands on /login once", async ()
 }, { expected: /Failed to load resource.*401/i });
 await dismissToasts(page);
 
-await step(page, "wrong password shows an error without reloading", async () => {
-  await page.goto(`${WEB}/login`, { waitUntil: "networkidle" });
-  // If the page reloads, this marker disappears.
-  await page.evaluate(() => { window.__noReload = true; });
+await step(page, `attempt ${AUTH_LIMIT + 1} in a minute shows the rate-limit message`, async () => {
+  // This step has to spend the whole sign-in budget, so it runs last and
+  // wants a clear window. The three earlier form sign-ins were minutes ago
+  // by now, so there is normally nothing to wait for — but check rather than
+  // assume, and wait only as long as the window actually needs.
+  const probe = async () => {
+    const res = await fetch(`${API}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: `probe${Date.now()}@example.com`, password: "x" }),
+    }).catch(() => null);
+    return res?.status ?? 0;
+  };
+  // One probe costs one attempt, so only probe when it might be needed, and
+  // account for it below.
+  let spentByProbe = 0;
+  if ((await probe()) === 429) {
+    process.stdout.write("      (sign-in window not clear yet");
+    for (let waited = 0; waited < 70000; waited += 5000) {
+      await wait(5000);
+      process.stdout.write(".");
+      if ((await probe()) !== 429) break;
+    }
+    console.log(" clear)");
+    spentByProbe = 1;
+  } else {
+    spentByProbe = 1;
+  }
 
-  await page.getByPlaceholder("you@example.com").fill(user.email);
-  await page.locator('input[type="password"]').fill("definitely-wrong");
-  await page.getByRole("button", { name: /sign in/i }).click();
-
-  const msg = await toast(page);
-  if (!/invalid|password|too many/i.test(msg)) throw new Error(`unexpected toast: "${msg || "(none)"}"`);
-  const survived = await page.evaluate(() => window.__noReload === true);
-  if (!survived) throw new Error("the page reloaded instead of showing the error");
-  if (new URL(page.url()).pathname !== "/login") throw new Error(`navigated to ${new URL(page.url()).pathname}`);
-  return `toast: "${msg}" — still on /login, no reload`;
-}, { expected: /Failed to load resource.*401/i });
-await dismissToasts(page);
-
-await step(page, "sign in, then Sign out clears the cookie", async () => {
-  await signIn(page);
-  const signedIn = await tokenCookie(context);
-  if (!signedIn?.value) throw new Error("no token cookie after signing in");
-
-  await page.getByRole("button", { name: /^Sign out$/ }).click();
-  await page.waitForURL(/\/login/, { timeout: 10000 });
-  await page.waitForTimeout(1000); // a stale cookie would bounce us back here
-  if (new URL(page.url()).pathname !== "/login") throw new Error(`bounced to ${new URL(page.url()).pathname}`);
-  const after = await tokenCookie(context);
-  if (after && after.value) throw new Error(`token cookie survived sign-out: "${after.value}"`);
-  return "/dashboard -> Sign out -> /login, cookie gone, no bounce back";
-}, { expected: /Failed to load resource.*429/i });
-
-await step(page, "the 6th sign-in attempt in a minute shows the rate-limit message", async () => {
-  // /auth/login keeps a strict 5/min per IP. Earlier steps signed in too, so
-  // let the window drain first — otherwise the 429 would land before the 6th.
-  console.log("      (waiting 61s for the /auth/login window to drain)");
-  await wait(61000);
   await page.goto(`${WEB}/login`, { waitUntil: "networkidle" });
 
   // Reload before each attempt: every API error toast shares one id (so the
@@ -1672,24 +1818,30 @@ await step(page, "the 6th sign-in attempt in a minute shows the rate-limit messa
     return await toast(page);
   };
 
-  for (let n = 1; n <= 5; n += 1) {
+  // The probe above already used one of the window's attempts.
+  const throughTheForm = AUTH_LIMIT - spentByProbe;
+  for (let n = 1; n <= throughTheForm; n += 1) {
     const msg = await attempt();
     if (/too many attempts/i.test(msg)) {
-      throw new Error(`rate limited on attempt ${n}, before the 6th: "${msg}"`);
+      throw new Error(
+        `rate limited on attempt ${n + spentByProbe}, before ${AUTH_LIMIT + 1}: "${msg}"`,
+      );
     }
     if (!/invalid/i.test(msg)) {
-      throw new Error(`attempt ${n} of 5: unexpected toast "${msg || "(none)"}"`);
+      throw new Error(
+        `attempt ${n + spentByProbe} of ${AUTH_LIMIT}: unexpected toast "${msg || "(none)"}"`,
+      );
     }
   }
 
-  const sixth = await attempt();
-  if (!/^Too many attempts\. Please wait a minute and try again\.$/.test(sixth)) {
-    throw new Error(`6th attempt said "${sixth || "(none)"}"`);
+  const blocked = await attempt();
+  if (!/^Too many attempts\. Please wait a minute and try again\.$/.test(blocked)) {
+    throw new Error(`attempt ${AUTH_LIMIT + 1} said "${blocked || "(none)"}"`);
   }
   if (new URL(page.url()).pathname !== "/login") {
     throw new Error(`navigated to ${new URL(page.url()).pathname}`);
   }
-  return `5 x "Invalid credentials", then "${sixth}"`;
+  return `${throughTheForm} x "Invalid credentials" through the form (limit ${AUTH_LIMIT}), then "${blocked}"`;
 }, { expected: /Failed to load resource.*(401|429)/i });
 
 await browser.close();
