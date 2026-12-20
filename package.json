@@ -1,0 +1,15 @@
+{
+  "name": "freelance-manager",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Clients, projects, tasks, expenses and invoices for a freelancer.",
+  "scripts": {
+    "db": "docker compose up -d",
+    "dev": "node scripts/require-docker.mjs && npm run db && node scripts/wait-for-db.mjs && concurrently -k -n api,web -c magenta.bold,cyan.bold \"npm --prefix backend run start:dev\" \"npm --prefix frontend run dev\"",
+    "stop": "node scripts/stop.mjs && docker compose stop",
+    "test": "node qa/smoke.mjs http://localhost:3001 && node qa/flow-check.mjs http://localhost:3000"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}

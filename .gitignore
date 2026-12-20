@@ -1,3 +1,6 @@
+# Dependencies (each app keeps its own too)
+node_modules/
+
 # macOS
 .DS_Store
 
