@@ -307,7 +307,12 @@ export default function DashboardPage() {
               <SectionHeading title="Active projects" href="/projects" label="All projects" />
               <div className="mt-3 border-t-2 border-ink">
                 {data.activeProjects.length === 0 ? (
-                  <p className="py-4 text-ink-soft">No projects on the go.</p>
+                  <p className="flex flex-wrap items-center gap-x-3 gap-y-1 py-4 text-ink-soft">
+                    No projects on the go.
+                    <Link href="/projects" className="font-semibold text-ink hover:underline">
+                      New project
+                    </Link>
+                  </p>
                 ) : (
                   data.activeProjects.map((p) => {
                     const pct =

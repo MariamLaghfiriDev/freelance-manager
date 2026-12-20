@@ -24,9 +24,16 @@ const TONES: Record<string, StatusTone> = {
   overdue: "due",
 };
 
-/** Pill backgrounds and text, in the tokens. `mark` keeps its text in ink. */
+/**
+ * Pill backgrounds and text, in the tokens. `mark` keeps its text in ink.
+ *
+ * Neutral is drawn rather than filled: `ledger` is the page's own background,
+ * so a filled neutral pill made "Draft" look like plain text with no pill at
+ * all. A `paper` fill with a `rule` outline reads as a pill on both the page
+ * and the panels, and ink-soft on paper is 7.2:1.
+ */
 const PILL: Record<StatusTone, string> = {
-  neutral: "bg-ledger text-ink-soft",
+  neutral: "bg-paper border border-rule text-ink-soft",
   mark: "bg-mark text-ink",
   paid: "bg-paid-soft text-paid",
   due: "bg-due-soft text-due",
