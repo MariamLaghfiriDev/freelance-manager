@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
 import { CURRENCY, formatMoney } from "@/lib/format";
@@ -60,7 +61,22 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
   );
 }
 
+/**
+ * `/projects?client=<id>` opens the form with that client chosen, which is
+ * what "New project" on a client's page links to (roadmap 4.4). Reading the
+ * query string needs a Suspense boundary around the hook, so the page proper
+ * is one component down.
+ */
 export default function ProjectsPage() {
+  return (
+    <Suspense fallback={null}>
+      <ProjectsList />
+    </Suspense>
+  );
+}
+
+function ProjectsList() {
+  const preselectedClient = useSearchParams().get("client");
   const [projects, setProjects] = useState<Project[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [total, setTotal] = useState(0);
@@ -98,6 +114,15 @@ export default function ProjectsPage() {
   }
 
   useEffect(() => { load(); }, []);
+
+  // Arriving from a client's page: open the form on that client. Runs once —
+  // the id comes from the URL the page was opened with.
+  useEffect(() => {
+    if (!preselectedClient) return;
+    setEditing(null);
+    setForm({ ...EMPTY, clientId: preselectedClient });
+    setShowForm(true);
+  }, [preselectedClient]);
 
   function changeFilter(status: string) {
     setFilter(status);

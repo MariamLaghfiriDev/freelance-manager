@@ -35,6 +35,7 @@ const projectTitle = `Flow Project ${stamp}`;
 /** Filled in by the desktop steps, revisited by the phone steps. */
 let projectPath = null;
 let invoicePath = null;
+let clientPath = null;
 
 const results = [];
 const consoleErrors = [];
@@ -150,6 +151,53 @@ async function dismissToasts(page) {
   }).catch(() => {});
 }
 
+/**
+ * The client side panel (roadmap 4.4), once it is on screen.
+ *
+ * It is a dialog, and so is the delete confirmation, so pick the one holding
+ * the form rather than "the first dialog".
+ */
+async function clientPanel(page) {
+  const panel = page
+    .getByRole("dialog")
+    .filter({ has: page.getByLabel("Full name *", { exact: true }) })
+    .first();
+  await panel.waitFor({ state: "visible", timeout: 10000 });
+  return panel;
+}
+
+/** Add a client through the side panel. Returns the toast it showed. */
+async function addClient(page, fields) {
+  await page.getByRole("button", { name: "Add client", exact: true }).click();
+  const panel = await clientPanel(page);
+  for (const [label, value] of Object.entries(fields)) {
+    await panel.getByLabel(label, { exact: true }).fill(value);
+  }
+  await panel.getByRole("button", { name: "Add client", exact: true }).click();
+  return await toast(page);
+}
+
+/** A row in the clients ledger, by the name it shows. */
+const clientRowFor = (page, name) =>
+  page.locator('a[href^="/clients/"]', { hasText: name }).first();
+
+/** Search the ledger for a client and open their page. */
+async function openClientPage(page, name) {
+  await openPage(page, `${WEB}/clients`);
+  await dismissToasts(page);
+  await page.getByLabel("Search clients").fill(name);
+  const row = clientRowFor(page, name);
+  await row.waitFor({ state: "visible", timeout: 10000 });
+  await row.click();
+  await page.waitForURL(/\/clients\/[0-9a-f-]{36}$/, { timeout: 10000 });
+  // The URL changes before the fetches land: wait for the page proper, or
+  // every assertion below reads the loading spinner.
+  await page
+    .getByRole("heading", { name: "Contact", exact: true })
+    .waitFor({ state: "visible", timeout: 10000 });
+  return new URL(page.url()).pathname;
+}
+
 // Use the browser already on this machine instead of Playwright's download.
 // Stable Chrome is `chrome`; this Mac has Chrome Dev, which is `chrome-dev`.
 const asked = process.argv.find((a) => a.startsWith("--channel="))?.split("=")[1];
@@ -206,12 +254,9 @@ await dismissToasts(page);
 
 await step(page, "add a client with only a name", async () => {
   await openPage(page, `${WEB}/clients`);
-  await page.getByRole("button", { name: /^Add Client$/ }).click();
-  await page.getByPlaceholder("John Doe").fill(clientName);
-  await page.getByRole("button", { name: /^Add client$/ }).click();
-  const msg = await toast(page);
+  const msg = await addClient(page, { "Full name *": clientName });
   if (!/added/i.test(msg)) throw new Error(`unexpected toast: "${msg || "(none)"}"`);
-  await page.waitForSelector(`text=${clientName}`, { timeout: 10000 });
+  await clientRowFor(page, clientName).waitFor({ state: "visible", timeout: 10000 });
   return `toast: "${msg}" — row visible, no email sent`;
 });
 await dismissToasts(page);
@@ -517,18 +562,17 @@ await step(page, "deleting asks first: Cancel keeps the item, Delete removes it"
   await page.waitForSelector("text=Tasks (20)", { timeout: 5000 });
   if (await taskRow().count()) throw new Error("the task row survived the delete");
 
-  // --- a client of its own, so the run's data stays intact
+  // --- a client of its own, so the run's data stays intact. Since 4.4 the
+  // list is a ledger of links and Delete lives on the client's own page.
   const doomed = `Doomed Client ${stamp}`;
   await openPage(page, `${WEB}/clients`);
-  await page.getByRole("button", { name: /^Add Client$/ }).click();
-  await page.getByPlaceholder("John Doe").fill(doomed);
-  await page.getByRole("button", { name: /^Add client$/ }).click();
-  if (!/added/i.test(await toast(page))) throw new Error("the throwaway client was not created");
+  if (!/added/i.test(await addClient(page, { "Full name *": doomed }))) {
+    throw new Error("the throwaway client was not created");
+  }
   await dismissToasts(page);
-  const clientRow = () => page.locator("tr", { hasText: doomed }).first();
-  await clientRow().waitFor({ timeout: 10000 });
+  const doomedPath = await openClientPage(page, doomed);
 
-  await clientRow().getByRole("button", { name: /^Delete$/ }).click();
+  await page.getByRole("button", { name: /^Delete$/ }).click();
   dialog = await confirmDialog(page);
   const clientText = (await dialog.innerText()).replace(/\s+/g, " ").trim();
   if (!/projects, tasks, expenses and invoices will be deleted too/i.test(clientText)) {
@@ -537,22 +581,30 @@ await step(page, "deleting asks first: Cancel keeps the item, Delete removes it"
   await dialog.getByRole("button", { name: /^Cancel$/ }).click();
   await dialog.waitFor({ state: "hidden", timeout: 5000 });
   await page.waitForTimeout(500);
-  if (!(await clientRow().count())) throw new Error("Cancel deleted the client anyway");
+  if (new URL(page.url()).pathname !== doomedPath) {
+    throw new Error("Cancel navigated away from the client page");
+  }
 
-  // And the client the rest of the run depends on is untouched by all this.
-  await clientRow().getByRole("button", { name: /^Delete$/ }).click();
+  await page.getByRole("button", { name: /^Delete$/ }).click();
   dialog = await confirmDialog(page);
   await dialog.getByRole("button", { name: /^Delete$/ }).click();
   const clientMsg = await toast(page);
   if (!/client deleted/i.test(clientMsg)) throw new Error(`deleting the client said: "${clientMsg || "(none)"}"`);
+  await page.waitForURL(/\/clients$/, { timeout: 10000 });
   await dismissToasts(page);
-  await clientRow().waitFor({ state: "detached", timeout: 10000 });
-  await openPage(page, `${WEB}/clients`);
-  const listed = await page.locator("table").innerText();
-  if (listed.includes(doomed)) throw new Error("the deleted client came back after a reload");
-  if (!listed.includes(clientName)) throw new Error(`the run's client "${clientName}" disappeared too`);
 
-  return `task: Escape and Cancel kept it (21), Delete removed it (20); client: Cancel kept it, Delete removed it and the list reloaded without it`;
+  // Gone for good, and the client the rest of the run depends on is untouched.
+  await openPage(page, `${WEB}/clients`);
+  await dismissToasts(page);
+  await page.getByLabel("Search clients").fill(doomed);
+  await page.waitForTimeout(800);
+  if (await clientRowFor(page, doomed).count()) {
+    throw new Error("the deleted client came back after a reload");
+  }
+  await page.getByLabel("Search clients").fill(clientName);
+  await clientRowFor(page, clientName).waitFor({ state: "visible", timeout: 10000 });
+
+  return `task: Escape and Cancel kept it (21), Delete removed it (20); client: Cancel kept it on its page, Delete removed it and returned to the list`;
 });
 await dismissToasts(page);
 
@@ -635,10 +687,11 @@ async function checkLabels(page, formName) {
 await step(page, "every form control has a label linked to it", async () => {
   const summary = [];
 
-  // Clients: the add form.
+  // Clients: the add panel.
   await openPage(page, `${WEB}/clients`);
   await dismissToasts(page);
-  await page.getByRole("button", { name: /^Add Client$/ }).click();
+  await page.getByRole("button", { name: "Add client", exact: true }).click();
+  await clientPanel(page);
   let controls = await checkLabels(page, "client form");
   summary.push(`client ${controls.length}`);
   await page.getByRole("button", { name: /^Cancel$/ }).click();
@@ -779,11 +832,12 @@ await dismissToasts(page);
 // A record that isn't there gets a page saying so, with a way back — not an
 // error toast over an empty screen.
 
-await step(page, "a deleted project or invoice shows a not-found page", async () => {
+await step(page, "a deleted client, project or invoice shows a not-found page", async () => {
   const gone = "00000000-0000-4000-8000-000000000000";
   const seen = [];
 
   for (const [item, path, backLabel, list] of [
+    ["client", `/clients/${gone}`, "Back to clients", "/clients"],
     ["project", `/projects/${gone}`, "Back to projects", "/projects"],
     ["invoice", `/invoices/${gone}`, "Back to invoices", "/invoices"],
   ]) {
@@ -822,45 +876,48 @@ await step(page, "erasing a client's phone in the edit form clears it", async ()
   await openPage(page, `${WEB}/clients`);
   await dismissToasts(page);
 
-  await page.getByRole("button", { name: /^Add Client$/ }).click();
-  await page.getByLabel("Full name *", { exact: true }).fill(phoned);
-  await page.getByLabel("Phone", { exact: true }).fill("+212 600 000");
-  await page.getByRole("button", { name: /^Add client$/ }).click();
-  if (!/added/i.test(await toast(page))) throw new Error("the client was not created");
+  const added = await addClient(page, {
+    "Full name *": phoned,
+    Phone: "+212 600 000",
+  });
+  if (!/added/i.test(added)) throw new Error("the client was not created");
   await dismissToasts(page);
 
-  const row = () => page.locator("tr", { hasText: phoned }).first();
-  await row().waitFor({ timeout: 10000 });
-  if (!(await row().innerText()).includes("+212 600 000")) {
-    throw new Error("the phone never showed in the list");
+  const phonedPath = await openClientPage(page, phoned);
+  if (!(await page.locator("body").innerText()).includes("+212 600 000")) {
+    throw new Error("the phone never showed on the client page");
   }
 
-  // Erase it and save.
-  await row().getByRole("button", { name: /^Edit$/ }).click();
-  const phone = page.getByLabel("Phone", { exact: true });
-  await phone.fill("");
-  await page.getByRole("button", { name: /^Save changes$/ }).click();
+  // Erase it in the side panel and save.
+  await page.getByRole("button", { name: /^Edit$/ }).click();
+  let panel = await clientPanel(page);
+  await panel.getByLabel("Phone", { exact: true }).fill("");
+  await panel.getByRole("button", { name: /^Save changes$/ }).click();
   const msg = await toast(page);
   if (!/updated/i.test(msg)) throw new Error(`saving said: "${msg || "(none)"}"`);
   await dismissToasts(page);
 
-  // It has to be gone after a reload, not just in the table React re-rendered.
-  await openPage(page, `${WEB}/clients`);
+  // Gone after a reload, not just in the React tree that re-rendered.
+  await openPage(page, `${WEB}${phonedPath}`);
   await dismissToasts(page);
-  const after = await row().innerText();
+  const after = await page.locator("body").innerText();
   if (after.includes("+212 600 000")) {
-    throw new Error(`the phone survived the save: "${after.replace(/\s+/g, " ")}"`);
+    throw new Error(`the phone survived the save: "${after.replace(/\s+/g, " ").slice(0, 160)}"`);
   }
 
-  // And the edit form opens with an empty phone and the name intact.
-  await row().getByRole("button", { name: /^Edit$/ }).click();
-  const reopened = await page.getByLabel("Phone", { exact: true }).inputValue();
+  // And the panel reopens with an empty phone and the name intact.
+  await page.getByRole("button", { name: /^Edit$/ }).click();
+  panel = await clientPanel(page);
+  const reopened = await panel.getByLabel("Phone", { exact: true }).inputValue();
   if (reopened !== "") throw new Error(`the form still holds "${reopened}"`);
-  const name = await page.getByLabel("Full name *", { exact: true }).inputValue();
+  const name = await panel.getByLabel("Full name *", { exact: true }).inputValue();
   if (name !== phoned) throw new Error(`the name changed to "${name}"`);
-  await page.getByRole("button", { name: /^Cancel$/ }).click();
 
-  return `phone cleared, "—" in the list after a reload, name untouched`;
+  // Escape is the other way out of the panel (4.4).
+  await page.keyboard.press("Escape");
+  await panel.waitFor({ state: "detached", timeout: 5000 });
+
+  return `phone cleared, gone from the client page after a reload, name untouched, Escape closes the panel`;
 });
 await dismissToasts(page);
 
@@ -929,6 +986,181 @@ await step(page, "the dashboard flags an overdue invoice and links to it", async
 });
 await dismissToasts(page);
 
+// ---------------------------------------------------------------- 4.4
+// The clients ledger: search by company, the side panel, the client page and
+// "New project" arriving with the client already chosen.
+
+await step(page, "clients: search, side panel, client page and New project", async () => {
+  const company = `Atlas Cafe ${stamp}`;
+  const owner = `Salma Bennani ${stamp}`;
+
+  // 1. The side panel adds a client, company and all.
+  await openPage(page, `${WEB}/clients`);
+  await dismissToasts(page);
+  const added = await addClient(page, {
+    "Full name *": owner,
+    Company: company,
+    Email: `salma${stamp}@atlascafe.ma`,
+    Phone: "+212 661 204 118",
+  });
+  if (!/added/i.test(added)) throw new Error(`adding said: "${added || "(none)"}"`);
+  await dismissToasts(page);
+
+  // 2. Search finds them by company name, and nothing else.
+  const box = page.getByLabel("Search clients");
+  await box.fill(company);
+  // The box waits 300ms before asking the API, so the unfiltered rows are
+  // still on screen for a moment: wait for the list to actually narrow.
+  await page.waitForFunction(
+    () => document.querySelectorAll('a[href^="/clients/"]').length === 1,
+    undefined,
+    { timeout: 10000 },
+  );
+  await clientRowFor(page, owner).waitFor({ state: "visible", timeout: 10000 });
+  const rowText = (await clientRowFor(page, owner).innerText()).replace(/\s+/g, " ");
+  if (!rowText.includes(company)) throw new Error(`the row does not show the company: "${rowText}"`);
+
+  // A search that matches nothing says so, in the words of the search.
+  await box.fill(`no-such-client-${stamp}`);
+  await page.getByText(`No clients match`, { exact: false }).waitFor({ timeout: 10000 });
+  const emptyText = (await page.locator("body").innerText()).replace(/\s+/g, " ");
+  if (!emptyText.includes(`No clients match “no-such-client-${stamp}”`)) {
+    throw new Error(`the empty state does not quote the search: "${emptyText.slice(0, 200)}"`);
+  }
+  await page.getByRole("button", { name: /^Clear search$/ }).click();
+  await clientRowFor(page, clientName).waitFor({ state: "visible", timeout: 10000 });
+
+  // 3. The panel edits too: the company changes and the row follows.
+  clientPath = await openClientPage(page, owner);
+  await page.getByRole("button", { name: /^Edit$/ }).click();
+  const panel = await clientPanel(page);
+  await panel.getByLabel("Company", { exact: true }).fill(`${company} SARL`);
+  await panel.getByRole("button", { name: /^Save changes$/ }).click();
+  const saved = await toast(page);
+  if (!/updated/i.test(saved)) throw new Error(`saving said: "${saved || "(none)"}"`);
+  await dismissToasts(page);
+  await page.getByText(`${company} SARL`).first().waitFor({ timeout: 10000 });
+
+  // 4. The client page lists their projects — give them one first.
+  const theirProject = `Atlas Site ${stamp}`;
+  await openPage(page, `${WEB}/projects`);
+  await dismissToasts(page);
+  await page.getByRole("button", { name: /^New Project$/ }).click();
+  await page.getByLabel("Title *", { exact: true }).fill(theirProject);
+  await page.getByLabel("Client *", { exact: true }).selectOption({ label: owner });
+  await page.getByRole("button", { name: /^Create project$/ }).click();
+  if (!/created/i.test(await toast(page))) throw new Error("their project was not created");
+  await dismissToasts(page);
+
+  await openPage(page, `${WEB}${clientPath}`);
+  await dismissToasts(page);
+  const projects = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Projects/ }) });
+  await projects.getByRole("link", { name: new RegExp(theirProject.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).waitFor({ timeout: 10000 });
+  const pageText = (await page.locator("body").innerText()).replace(/\s+/g, " ");
+  for (const heading of ["Contact", "Projects", "Invoices", "Paid", "Still owed"]) {
+    if (!pageText.includes(heading)) throw new Error(`the client page has no "${heading}"`);
+  }
+  if (pageText.includes("$")) throw new Error("the client page still shows a dollar sign");
+  if (!/\d+\.\d{2} MAD/.test(pageText)) throw new Error("the client page shows no MAD total");
+
+  // 5. "New project" there opens the form with this client already chosen.
+  await projects.getByRole("link", { name: /^New project$/ }).click();
+  await page.waitForURL(/\/projects\?client=[0-9a-f-]{36}$/, { timeout: 10000 });
+  const select = page.getByLabel("Client *", { exact: true });
+  await select.waitFor({ state: "visible", timeout: 10000 });
+  await page.waitForFunction(
+    (expected) =>
+      [...document.querySelectorAll("select")].some(
+        (el) => el.selectedOptions[0]?.textContent?.trim() === expected,
+      ),
+    owner,
+    { timeout: 10000 },
+  );
+  const chosen = await select.evaluate((el) => el.selectedOptions[0]?.textContent?.trim());
+  if (chosen !== owner) throw new Error(`the form opened on "${chosen}", not "${owner}"`);
+  await page.getByRole("button", { name: /^Cancel$/ }).click();
+
+  // 6. Both viewports, with the search box in use so the shots show the design.
+  await openPage(page, `${WEB}/clients`);
+  await dismissToasts(page);
+  await hideDevOverlay(page);
+  const widths = [];
+  for (const [name, w, h] of [["desktop", 1440, 900], ["mobile", 390, 844]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(300);
+    await hideDevOverlay(page);
+    await page.screenshot({ path: join(SHOTS, `clients-${name}.png`), fullPage: true });
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (width > w) throw new Error(`${name}: scrollWidth ${width} wider than ${w}`);
+    widths.push(`${name} ${width}`);
+
+    // And the panel itself at this size: full screen on a phone, a column on
+    // the desktop, with the first field focused either way.
+    await page.getByRole("button", { name: "Add client", exact: true }).click();
+    const open = await clientPanel(page);
+    const box2 = await open.boundingBox();
+    if (w < 640 && Math.round(box2.width) < w - 1) {
+      throw new Error(`the phone panel is ${Math.round(box2.width)}px of ${w}`);
+    }
+    if (w >= 640 && box2.width > w / 2) {
+      throw new Error(`the desktop panel takes ${Math.round(box2.width)}px of ${w}`);
+    }
+    const focused = await page.evaluate(() => document.activeElement?.tagName);
+    if (focused !== "INPUT") throw new Error(`focus went to ${focused}, not the first field`);
+    await page.screenshot({ path: join(SHOTS, `clients-panel-${name}.png`), fullPage: true });
+    await page.keyboard.press("Escape");
+    await open.waitFor({ state: "detached", timeout: 5000 });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  return `search by company narrowed 3 rows to 1, panel added and edited, client page lists their project, New project preselects "${owner}"; ${widths.join(", ")}`;
+});
+await dismissToasts(page);
+
+// A neutral status pill has to look like a pill: `ledger` on `ledger` made
+// "Draft" disappear, so it is drawn with a `rule` outline on `paper` now.
+await step(page, "a neutral status pill is visible wherever it appears", async () => {
+  // Scope each lookup: "Draft" and "To do" are filter tabs and <option>s on
+  // these pages too, and a tab is not the thing under test.
+  const places = [
+    ["invoices list", `${WEB}/invoices`, "table", "Draft"],
+    ["dashboard", `${WEB}/dashboard`, "section:has-text('Recent invoices')", "Draft"],
+    ["project tasks", `${WEB}${projectPath}`, "table", "To do"],
+  ];
+
+  const seen = [];
+  for (const [where, url, scope, label] of places) {
+    await openPage(page, url);
+    await dismissToasts(page);
+    await hideDevOverlay(page);
+    const pill = page.locator(scope).getByText(label, { exact: true }).first();
+    if (!(await pill.count())) continue; // nothing neutral on screen here
+    await pill.waitFor({ state: "visible", timeout: 10000 });
+    const style = await pill.evaluate((el) => {
+      const s = getComputedStyle(el);
+      const behind = getComputedStyle(el.closest("tr, li, a, div"));
+      return {
+        background: s.backgroundColor,
+        width: s.borderTopWidth,
+        borderColor: s.borderTopColor,
+        behind: behind.backgroundColor,
+      };
+    });
+    if (parseFloat(style.width) < 1) {
+      throw new Error(`${where}: the "${label}" pill has no border: ${JSON.stringify(style)}`);
+    }
+    if (style.background === style.behind && style.borderColor === style.background) {
+      throw new Error(`${where}: the "${label}" pill is invisible: ${JSON.stringify(style)}`);
+    }
+    seen.push(`${where} "${label}" ${style.background} + ${style.width} ${style.borderColor}`);
+  }
+  if (seen.length < 2) {
+    throw new Error(`only ${seen.length} neutral pill(s) found to check`);
+  }
+  return seen.join("; ");
+});
+await dismissToasts(page);
+
 await step(page, "a brand-new account sees the empty state", async () => {
   // A second account of its own: no clients, no projects, no invoices.
   const fresh = { email: `fresh${stamp}@example.com`, password: "flowpass1" };
@@ -992,6 +1224,7 @@ await step(page, "phones: every signed-in page fits 390px", async () => {
   const pages = [
     ["dashboard", `${WEB}/dashboard`],
     ["clients", `${WEB}/clients`],
+    ["client", `${WEB}${clientPath}`],
     ["projects", `${WEB}/projects`],
     ["project", `${WEB}${projectPath}`],
     ["invoices", `${WEB}/invoices`],
@@ -1000,6 +1233,12 @@ await step(page, "phones: every signed-in page fits 390px", async () => {
 
   const widths = [];
   for (const [name, url] of pages) {
+    // An earlier step that failed never recorded its path; skip rather than
+    // reporting "invalid URL" here and hiding the real failure.
+    if (url.includes("null")) {
+      widths.push(`${name} (no path)`);
+      continue;
+    }
     await openPage(page, url);
     await dismissToasts(page);
     await hideDevOverlay(page);

@@ -12,8 +12,17 @@ import { useId } from "react";
  * is announced through aria-describedby instead of only being a toast.
  */
 
+/**
+ * The shape design/README.md gives every control: radius 9px, a 1px `rule`
+ * border that becomes a 2px `ink` one on focus. The border width doesn't
+ * change on focus (that would shift the text by a pixel) — an inset ring
+ * draws the second pixel instead.
+ */
 const CONTROL =
-  "w-full border border-rule bg-ledger rounded-lg px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-soft outline-none focus:bg-paper focus:border-ink focus:ring-2 focus:ring-ink/15 transition";
+  "w-full border border-rule bg-paper rounded-[9px] px-3.5 text-[15px] text-ink placeholder:text-ink-soft outline-none focus:border-ink focus:ring-1 focus:ring-inset focus:ring-ink transition";
+
+/** Single-line controls are 46px tall; a textarea sizes itself by `rows`. */
+const CONTROL_LINE = `${CONTROL} h-[46px]`;
 
 function Label({
   htmlFor,
@@ -25,7 +34,7 @@ function Label({
   required?: boolean;
 }) {
   return (
-    <label htmlFor={htmlFor} className="block text-[13px] font-medium text-ink-soft">
+    <label htmlFor={htmlFor} className="block text-sm font-semibold text-ink">
       {children}
       {required && <span className="text-due"> *</span>}
     </label>
@@ -77,7 +86,7 @@ export function Field({
         step={step}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
-        className={CONTROL}
+        className={CONTROL_LINE}
       />
       {error && <ErrorText id={errorId}>{error}</ErrorText>}
     </div>
@@ -111,7 +120,7 @@ export function SelectField({
         onChange={(e) => onChange(e.target.value)}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
-        className={CONTROL}
+        className={CONTROL_LINE}
       >
         {children}
       </select>
@@ -151,7 +160,7 @@ export function TextareaField({
         placeholder={placeholder}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
-        className={`${CONTROL} resize-none`}
+        className={`${CONTROL} resize-none py-3`}
       />
       {error && <ErrorText id={errorId}>{error}</ErrorText>}
     </div>

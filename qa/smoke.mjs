@@ -220,6 +220,67 @@ await call('DELETE', `/invoices/${invLate}`, null, tokA);
 await call('DELETE', `/projects/${projEnding}`, null, tokA);
 await call('DELETE', `/projects/${projCompleted}`, null, tokA);
 
+// --- Clients list: search, project count and "still owed" (4.4)
+const searchCompany = `Atlas Industries ${stamp}`;
+r = await call('POST', '/clients', { fullName: 'Salma Bennani', company: searchCompany, email: `salma${stamp}@atlas.ma` }, tokA);
+const clientS = r.data?.id;
+check('create a client to search for', r.status === 201, r);
+r = await call('GET', `/clients?search=${encodeURIComponent(searchCompany)}`, null, tokA);
+check('search by company finds the client', rows(r.data).length === 1 && rows(r.data)[0].id === clientS, r.data);
+check('a search result is still paginated', isPaginated(r.data), r.data);
+r = await call('GET', `/clients?search=${encodeURIComponent('atlas industries')}`, null, tokA);
+check('search is case-insensitive', rows(r.data).some((c) => c.id === clientS), rows(r.data).map((c) => c.company));
+r = await call('GET', '/clients?search=SALMA', null, tokA);
+check('search matches the full name too', rows(r.data).some((c) => c.id === clientS), rows(r.data).map((c) => c.fullName));
+r = await call('GET', `/clients?search=${encodeURIComponent(`salma${stamp}@atlas.ma`)}`, null, tokA);
+check('search matches the email too', rows(r.data).some((c) => c.id === clientS), rows(r.data).map((c) => c.email));
+r = await call('GET', `/clients?search=nothing-matches-${stamp}`, null, tokA);
+check('a search with no match returns an empty page, not an error', r.status === 200 && rows(r.data).length === 0 && r.data?.total === 0, r.data);
+r = await call('GET', '/clients?search=' + 'x'.repeat(200), null, tokA);
+check('an over-long search term is rejected (400), not run', r.status === 400, r);
+
+// Two projects and four invoices: only sent + overdue count towards "owed".
+await call('POST', '/projects', { title: 'Search proj 1', clientId: clientS }, tokA);
+r = await call('POST', '/projects', { title: 'Search proj 2', clientId: clientS }, tokA);
+check('projects for the searchable client', r.status === 201, r);
+const owedItems = (unitPrice) => [{ description: 'Work', quantity: 1, unitPrice }];
+r = await call('POST', '/invoices', { clientId: clientS, dueDate: due, status: 'sent', items: owedItems(100) }, tokA);
+check('a sent invoice for that client', r.status === 201, r);
+r = await call('POST', '/invoices', { clientId: clientS, dueDate: yesterday, status: 'sent', items: owedItems(80.5) }, tokA);
+const invOverdue = r.data?.id;
+check('an invoice already past its due date', r.status === 201, r);
+await call('POST', '/invoices', { clientId: clientS, dueDate: due, items: owedItems(500) }, tokA);          // draft
+r = await call('POST', '/invoices', { clientId: clientS, dueDate: due, status: 'paid', items: owedItems(900) }, tokA);
+check('a draft and a paid invoice that must not count', r.status === 201, r);
+
+// /dashboard re-flags overdue invoices; ask for it so the status is current.
+await call('GET', '/dashboard', null, tokA);
+r = await call('GET', `/invoices/${invOverdue}`, null, tokA);
+check('the late invoice is now overdue', r.data?.status === 'overdue', r.data?.status);
+
+r = await call('GET', `/clients?search=${encodeURIComponent(searchCompany)}`, null, tokA);
+const rowS = rows(r.data)[0];
+check('the client row counts its projects', rowS?.projectCount === 2, rowS);
+check('"still owed" sums the sent and overdue invoices only (180.50)', rowS?.owed === 180.5, rowS);
+check('"still owed" is a number, not text', typeof rowS?.owed === 'number', typeof rowS?.owed);
+check('the row still carries the fields the list showed before', rowS?.fullName === 'Salma Bennani' && rowS?.company === searchCompany, rowS);
+
+// Owed is per user: B lists their own client and sees none of A's money, even
+// though B's invoice is for the same amount on their own client.
+await call('POST', '/invoices', { clientId: clientB, dueDate: due, status: 'sent', items: owedItems(77) }, tokB);
+r = await call('GET', '/clients', null, tokB);
+const rowB = rows(r.data).find((c) => c.id === clientB);
+check("another user's list shows only their own owed total", rowB?.owed === 77, rowB);
+check("another user's list cannot see A's clients", rows(r.data).every((c) => c.id !== clientS), rows(r.data).map((c) => c.id));
+r = await call('GET', `/clients?search=${encodeURIComponent(searchCompany)}`, null, tokB);
+check("another user's search cannot reach A's clients", r.status === 200 && rows(r.data).length === 0, r.data);
+r = await call('GET', `/clients/${clientS}`, null, tokB);
+check("another user cannot open A's client page -> 404", r.status === 404, r);
+
+r = await call('GET', '/clients?page=1&limit=1', null, tokA);
+check('the clients list still paginates', r.status === 200 && rows(r.data).length === 1 && r.data?.limit === 1, r.data);
+check('a client with no projects or invoices reads 0, not null', rows(r.data).every((c) => typeof c.projectCount === 'number' && typeof c.owed === 'number'), rows(r.data));
+
 // --- PATCH null clears an optional field, and never a required one (3.12)
 r = await call('POST', '/clients', { fullName: 'Nullable Nancy', phone: '+212 600 000', notes: 'temporary' }, tokA);
 const clientN = r.data?.id;
@@ -261,6 +322,7 @@ check('PATCH status: null -> 400, not 500', r.status === 400, r);
 // --- Cleanup cascade
 r = await call('DELETE', `/clients/${clientA}`, null, tokA);
 check('delete client -> 204', r.status === 204, r);
+await call('DELETE', `/clients/${clientS}`, null, tokA);
 
 const failed = results.filter((x) => !x.pass);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

@@ -4,13 +4,29 @@ import { Repository } from 'typeorm';
 import { Client } from './client.entity';
 import { CreateClientDto } from './dto/create-client.dto';
 import { UpdateClientDto } from './dto/update-client.dto';
-import { PaginationDto, PaginatedResult } from '../common/dto/pagination.dto';
+import { Project } from '../projects/project.entity';
+import { Invoice, InvoiceStatus } from '../invoices/invoice.entity';
+import { PaginatedResult } from '../common/dto/pagination.dto';
+import { ClientListQueryDto } from '../common/dto/list-query.dto';
+import {
+  aggregateMap,
+  buildClientRows,
+  type ClientAggregateRow,
+  type ClientListRow,
+} from './client-rows';
+
+/** What "still owed" means: invoiced, not yet paid. */
+const OWED_STATUSES = [InvoiceStatus.SENT, InvoiceStatus.OVERDUE];
 
 @Injectable()
 export class ClientsService {
   constructor(
     @InjectRepository(Client)
     private clientsRepository: Repository<Client>,
+    @InjectRepository(Project)
+    private projectsRepository: Repository<Project>,
+    @InjectRepository(Invoice)
+    private invoicesRepository: Repository<Invoice>,
   ) {}
 
   create(userId: string, dto: CreateClientDto): Promise<Client> {
@@ -18,18 +34,93 @@ export class ClientsService {
     return this.clientsRepository.save(client);
   }
 
+  /**
+   * One page of clients, each with its project count and what it still owes
+   * (roadmap 4.4), optionally narrowed by a search term.
+   *
+   * The aggregates are two grouped queries over the ids on this page, not one
+   * pair per row. Both carry `userId` themselves: a client only ever belongs
+   * to one user, but the money shown must come from this user's own invoices
+   * and nothing else, so the filter is stated rather than inferred.
+   */
   async findAll(
     userId: string,
-    pagination: PaginationDto,
-  ): Promise<PaginatedResult<Client>> {
-    const { page = 1, limit = 20 } = pagination;
-    const [data, total] = await this.clientsRepository.findAndCount({
-      where: { userId },
-      order: { createdAt: 'DESC' },
-      skip: (page - 1) * limit,
-      take: limit,
-    });
-    return { data, total, page, limit, totalPages: Math.ceil(total / limit) };
+    query: ClientListQueryDto,
+  ): Promise<PaginatedResult<ClientListRow>> {
+    const { page = 1, limit = 20 } = query;
+    const search = query.search?.trim();
+
+    const qb = this.clientsRepository
+      .createQueryBuilder('client')
+      .where('client.userId = :userId', { userId });
+
+    if (search) {
+      // LOWER on both sides, so "atlas" finds "Atlas Café" whatever the
+      // database collation does. The term is a parameter, never interpolated.
+      qb.andWhere(
+        '(LOWER(client.fullName) LIKE :search' +
+          ' OR LOWER(client.company) LIKE :search' +
+          ' OR LOWER(client.email) LIKE :search)',
+        { search: `%${search.toLowerCase()}%` },
+      );
+    }
+
+    const [clients, total] = await qb
+      .orderBy('client.createdAt', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    const ids = clients.map((c) => c.id);
+    const [projectRows, owedRows] = await Promise.all([
+      this.projectCounts(userId, ids),
+      this.owedTotals(userId, ids),
+    ]);
+
+    return {
+      data: buildClientRows(
+        clients,
+        aggregateMap(projectRows),
+        aggregateMap(owedRows),
+      ),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  }
+
+  /** Projects per client, for the given clients and this user only. */
+  private projectCounts(
+    userId: string,
+    clientIds: string[],
+  ): Promise<ClientAggregateRow[]> {
+    if (clientIds.length === 0) return Promise.resolve([]);
+    return this.projectsRepository
+      .createQueryBuilder('project')
+      .select('project.clientId', 'clientId')
+      .addSelect('COUNT(*)', 'value')
+      .where('project.userId = :userId', { userId })
+      .andWhere('project.clientId IN (:...clientIds)', { clientIds })
+      .groupBy('project.clientId')
+      .getRawMany<ClientAggregateRow>();
+  }
+
+  /** Sent and overdue invoice totals per client, for this user only. */
+  private owedTotals(
+    userId: string,
+    clientIds: string[],
+  ): Promise<ClientAggregateRow[]> {
+    if (clientIds.length === 0) return Promise.resolve([]);
+    return this.invoicesRepository
+      .createQueryBuilder('invoice')
+      .select('invoice.clientId', 'clientId')
+      .addSelect('SUM(invoice.totalAmount)', 'value')
+      .where('invoice.userId = :userId', { userId })
+      .andWhere('invoice.clientId IN (:...clientIds)', { clientIds })
+      .andWhere('invoice.status IN (:...statuses)', { statuses: OWED_STATUSES })
+      .groupBy('invoice.clientId')
+      .getRawMany<ClientAggregateRow>();
   }
 
   async findOne(userId: string, id: string): Promise<Client> {

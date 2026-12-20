@@ -1,4 +1,4 @@
-import { IsEnum, IsOptional } from 'class-validator';
+import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PaginationDto } from './pagination.dto';
 import { ProjectStatus } from '../../projects/project.entity';
 import { InvoiceStatus } from '../../invoices/invoice.entity';
@@ -21,4 +21,18 @@ export class InvoiceListQueryDto extends PaginationDto {
   @IsOptional()
   @IsEnum(InvoiceStatus)
   status?: InvoiceStatus;
+}
+
+/**
+ * Pagination plus a free-text search, for the clients list (roadmap 4.4).
+ *
+ * The clients page searches as you type; `search` matches the full name,
+ * company or email, case-insensitively. Trimming and lower-casing happen in
+ * the service, which owns the LIKE.
+ */
+export class ClientListQueryDto extends PaginationDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  search?: string;
 }

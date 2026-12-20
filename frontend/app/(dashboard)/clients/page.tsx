@@ -1,239 +1,272 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import api from "@/lib/axios";
-import toast from "react-hot-toast";
-import { stripEmpty, toPatch } from "@/lib/payload";
+import { formatMoney } from "@/lib/format";
 import { showApiError } from "@/lib/api-error";
-import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Field, TextareaField } from "@/components/form-fields";
+import { ClientPanel, type ClientFields } from "@/components/client-panel";
 
-interface Client {
-  id: string;
-  fullName: string;
-  email: string | null;
-  phone: string | null;
-  company: string | null;
-  address: string | null;
-  notes: string | null;
+/**
+ * The clients ledger (roadmap 4.4, design/screens/Clients.html).
+ *
+ * A row per client with what you actually need to see: who they are, how to
+ * reach them, how many projects they have and what they still owe. The
+ * whole row opens their page; Edit and Delete live there, so the list has no
+ * buttons competing with the link.
+ */
+
+interface ClientRow extends ClientFields {
+  projectCount: number;
+  owed: number;
 }
 
-/** Emptying one of these in the edit form clears it on the server. */
-const CLEARABLE = ["email", "phone", "company", "address", "notes"] as const;
+interface ClientList {
+  data: ClientRow[];
+  total: number;
+  page: number;
+  totalPages: number;
+}
 
-const EMPTY: Omit<Client, "id"> = {
-  fullName: "",
-  email: "",
-  phone: "",
-  company: "",
-  address: "",
-  notes: "",
-};
+/** Wait this long after the last keystroke before asking the API. */
+const SEARCH_DEBOUNCE_MS = 300;
 
-function Modal({
-  title,
-  onClose,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
+/** The ledger's columns: name and what is owed survive on a phone. */
+const COLUMNS =
+  "grid grid-cols-[1fr_auto] items-center gap-4 md:grid-cols-[2fr_2fr_90px_130px]";
+
+/** The four avatar tints from the design, rotated down the list. */
+const TINTS = ["bg-paid-soft", "bg-mark", "bg-ledger", "bg-due-soft"];
+
+function initials(name: string): string {
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/30 p-4 sm:items-center">
-      <div className="my-auto max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-paper shadow-xl">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-rule">
-          <h2 className="text-sm font-semibold text-ink">{title}</h2>
-          <button onClick={onClose} className="text-ink-soft hover:text-ink-soft transition-colors">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-        <div className="px-6 py-5">{children}</div>
-      </div>
-    </div>
+    name
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((w) => w[0])
+      .slice(0, 2)
+      .join("")
+      .toUpperCase() || "?"
   );
 }
 
 export default function ClientsPage() {
-  const [clients, setClients] = useState<Client[]>([]);
+  const [clients, setClients] = useState<ClientRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
-  const [editing, setEditing] = useState<Client | null>(null);
-  const [form, setForm] = useState(EMPTY);
-  const [saving, setSaving] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<Client | null>(null);
+  const [search, setSearch] = useState("");
+  /** The term the rows on screen were fetched with, for the empty state. */
+  const [searched, setSearched] = useState("");
+  const [panelFor, setPanelFor] = useState<ClientFields | null | undefined>(
+    undefined,
+  );
 
-  function f(key: keyof typeof EMPTY) {
-    return (v: string) => setForm((p) => ({ ...p, [key]: v }));
-  }
-
-  async function load(p = page) {
+  const load = useCallback(async (p: number, term: string) => {
     try {
-      const res = await api.get<{ data: Client[]; total: number; page: number; totalPages: number }>("/clients", { params: { page: p, limit: 20 } });
+      const params: Record<string, string | number> = { page: p, limit: 20 };
+      if (term.trim()) params.search = term.trim();
+      const res = await api.get<ClientList>("/clients", { params });
       setClients(res.data.data);
       setTotal(res.data.total);
       setPage(res.data.page);
       setTotalPages(res.data.totalPages);
+      setSearched(term.trim());
     } catch (err) {
       showApiError(err, "Failed to load clients");
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
-  useEffect(() => { load(); }, []);
-
-  function openAdd() {
-    setEditing(null);
-    setForm(EMPTY);
-    setShowForm(true);
-  }
-
-  function openEdit(client: Client) {
-    setEditing(client);
-    setForm({
-      fullName: client.fullName,
-      email: client.email ?? "",
-      phone: client.phone ?? "",
-      company: client.company ?? "",
-      address: client.address ?? "",
-      notes: client.notes ?? "",
-    });
-    setShowForm(true);
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      if (editing) {
-        await api.patch(`/clients/${editing.id}`, toPatch(form, CLEARABLE));
-        toast.success("Client updated");
-      } else {
-        await api.post("/clients", stripEmpty(form));
-        toast.success("Client added");
-      }
-      setShowForm(false);
-      load(page);
-    } catch (err) {
-      showApiError(err, "Failed to save client");
-    } finally {
-      setSaving(false);
+  // Search as you type, but only once typing pauses: one request per word,
+  // not one per letter. The first run is the plain unfiltered list.
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      load(1, "");
+      return;
     }
-  }
+    const timer = setTimeout(() => {
+      setPage(1);
+      load(1, search);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [search, load]);
 
-  async function handleDelete(client: Client) {
-    setDeletingId(client.id);
-    try {
-      await api.delete(`/clients/${client.id}`);
-      setConfirmDelete(null);
-      toast.success("Client deleted");
-      load(page);
-    } catch (err) {
-      showApiError(err, "Failed to delete client");
-    } finally {
-      setDeletingId(null);
-    }
-  }
+  const openAdd = () => setPanelFor(null);
+
+  /** A saved client could fall outside the current page or search. Refetch. */
+  const afterSave = () => {
+    setPanelFor(undefined);
+    load(page, searched);
+  };
 
   return (
-    <div className="max-w-5xl space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-ink">Clients</h1>
-          <p className="text-sm text-ink-soft mt-0.5">{total} total</p>
+    <div className="space-y-6">
+      {/* Title and search */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="font-display text-[28px] font-bold tracking-[-0.02em] sm:text-4xl">
+          Clients{" "}
+          <span className="num align-baseline text-2xl font-medium text-ink-soft">
+            {total}
+          </span>
+        </h1>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-[9px] border border-rule bg-paper px-3.5 focus-within:border-ink sm:min-w-[290px]">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="shrink-0 text-ink-soft" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search clients"
+              placeholder="Search by name or company"
+              className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-soft"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={openAdd}
+            className="inline-flex h-11 shrink-0 items-center rounded-[9px] bg-ink px-4 text-[15px] font-semibold text-paper hover:bg-ink/90"
+          >
+            Add client
+          </button>
         </div>
-        <button
-          onClick={openAdd}
-          className="flex items-center gap-2 bg-ink hover:bg-ink/90 text-paper text-sm font-medium px-4 py-2 rounded-lg transition-colors"
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-          </svg>
-          Add Client
-        </button>
       </div>
 
-      {/* Table */}
-      <div className="bg-paper border border-rule rounded-xl shadow-sm overflow-hidden">
-        {loading ? (
-          <div className="flex items-center justify-center h-48">
-            <div className="w-6 h-6 rounded-full border-2 border-ink border-t-transparent animate-spin" />
+      {/* The ledger */}
+      {loading ? (
+        <div className="flex h-48 items-center justify-center">
+          <div className="h-6 w-6 animate-spin rounded-full border-2 border-ink border-t-transparent" />
+        </div>
+      ) : clients.length === 0 ? (
+        <div className="rounded-[14px] border border-rule bg-paper px-6 py-12 text-center">
+          {searched ? (
+            <>
+              <h2 className="font-display text-xl font-semibold">
+                No clients match “{searched}”
+              </h2>
+              <p className="mt-2 text-ink-soft">
+                Try part of a name, company or email address.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="mt-6 inline-flex h-11 items-center rounded-[9px] border border-rule bg-paper px-4 text-[15px] font-semibold hover:bg-ledger"
+              >
+                Clear search
+              </button>
+            </>
+          ) : (
+            <>
+              <h2 className="font-display text-xl font-semibold">
+                No clients yet
+              </h2>
+              <p className="mt-2 text-ink-soft">
+                Add your first client, then give them a project.
+              </p>
+              <button
+                type="button"
+                onClick={openAdd}
+                className="mt-6 inline-flex h-11 items-center rounded-[9px] bg-ink px-5 text-[15px] font-semibold text-paper hover:bg-ink/90"
+              >
+                Add your first client
+              </button>
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="border-t-2 border-ink">
+          <div
+            className={`${COLUMNS} hidden border-b border-rule py-2.5 text-[13px] text-ink-soft md:grid`}
+            aria-hidden="true"
+          >
+            <span>Client</span>
+            <span>Contact</span>
+            <span className="text-right">Projects</span>
+            <span className="text-right">Still owed</span>
           </div>
-        ) : clients.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-48 text-center">
-            <p className="text-sm text-ink-soft">No clients yet</p>
-            <button onClick={openAdd} className="mt-2 text-sm text-ink hover:underline">
-              Add your first client
-            </button>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-          <table className="w-full min-w-[40rem] text-sm">
-            <thead>
-              <tr className="border-b border-rule bg-ledger/60">
-                <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Name</th>
-                <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Company</th>
-                <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Email</th>
-                <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Phone</th>
-                <th className="px-5 py-3" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-rule">
-              {clients.map((client) => (
-                <tr key={client.id} className="hover:bg-ledger/60 transition-colors">
-                  <td className="px-5 py-3.5 font-medium text-ink">{client.fullName}</td>
-                  <td className="px-5 py-3.5 text-ink-soft">{client.company ?? "—"}</td>
-                  <td className="px-5 py-3.5 text-ink-soft">{client.email ?? "—"}</td>
-                  <td className="px-5 py-3.5 text-ink-soft">{client.phone ?? "—"}</td>
-                  <td className="px-5 py-3.5">
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        onClick={() => openEdit(client)}
-                        className="text-xs text-ink-soft hover:text-ink px-2.5 py-1 rounded-md hover:bg-ledger transition-colors"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => setConfirmDelete(client)}
-                        disabled={deletingId === client.id}
-                        className="text-xs text-ink-soft hover:text-due px-2.5 py-1 rounded-md hover:bg-due-soft transition-colors disabled:opacity-50"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
-        )}
-      </div>
+          {clients.map((client, i) => (
+            <Link
+              key={client.id}
+              href={`/clients/${client.id}`}
+              className={`${COLUMNS} border-b border-rule py-4 hover:bg-paper`}
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <span
+                  className={`grid h-[38px] w-[38px] flex-none place-items-center rounded-[10px] font-display text-sm font-bold ${TINTS[i % TINTS.length]}`}
+                  aria-hidden="true"
+                >
+                  {initials(client.fullName)}
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold">
+                    {client.fullName}
+                  </span>
+                  <span className="block truncate text-sm text-ink-soft">
+                    {client.company ?? "—"}
+                  </span>
+                </span>
+              </span>
+              {/* Contact and the project count are the first things to go on a
+                  phone: the name and what is owed are what the row is for. */}
+              <span className="hidden min-w-0 text-sm text-ink-soft md:block">
+                <span className="block truncate">{client.email ?? "—"}</span>
+                <span className="num block truncate">{client.phone ?? "—"}</span>
+              </span>
+              {/* The column headings are decoration for a list of links, so
+                  each number says what it is for anyone not seeing them. */}
+              <span className="num hidden text-right md:block">
+                {client.projectCount}
+                <span className="sr-only">
+                  {client.projectCount === 1 ? " project" : " projects"}
+                </span>
+              </span>
+              <span
+                className={`num text-right font-semibold ${client.owed > 0 ? "text-due" : "text-ink-soft"}`}
+              >
+                {client.owed > 0 ? (
+                  <>
+                    {formatMoney(client.owed)}
+                    <span className="sr-only"> still owed</span>
+                  </>
+                ) : (
+                  <>
+                    <span aria-hidden="true">—</span>
+                    <span className="sr-only">nothing owed</span>
+                  </>
+                )}
+              </span>
+            </Link>
+          ))}
+        </div>
+      )}
 
       {/* Pagination */}
       {totalPages > 1 && (
         <div className="flex items-center justify-between">
-          <p className="text-xs text-ink-soft">Page {page} of {totalPages}</p>
-          <div className="flex gap-1">
+          <p className="text-sm text-ink-soft">
+            Page {page} of {totalPages}
+          </p>
+          <div className="flex gap-2">
             <button
-              onClick={() => load(page - 1)}
+              type="button"
+              onClick={() => load(page - 1, searched)}
               disabled={page <= 1}
-              className="px-3 py-1.5 text-xs font-medium text-ink-soft hover:text-ink bg-paper border border-rule rounded-lg transition-colors disabled:opacity-40"
+              className="h-11 rounded-[9px] border border-rule bg-paper px-4 text-sm font-semibold hover:bg-ledger disabled:opacity-40"
             >
               Previous
             </button>
             <button
-              onClick={() => load(page + 1)}
+              type="button"
+              onClick={() => load(page + 1, searched)}
               disabled={page >= totalPages}
-              className="px-3 py-1.5 text-xs font-medium text-ink-soft hover:text-ink bg-paper border border-rule rounded-lg transition-colors disabled:opacity-40"
+              className="h-11 rounded-[9px] border border-rule bg-paper px-4 text-sm font-semibold hover:bg-ledger disabled:opacity-40"
             >
               Next
             </button>
@@ -241,55 +274,11 @@ export default function ClientsPage() {
         </div>
       )}
 
-      {/* Modal */}
-      {showForm && (
-        <Modal
-          title={editing ? "Edit Client" : "Add Client"}
-          onClose={() => setShowForm(false)}
-        >
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <Field label="Full name" value={form.fullName} onChange={f("fullName")} required placeholder="John Doe" />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Email" value={form.email ?? ""} onChange={f("email")} type="email" placeholder="john@example.com" />
-              <Field label="Phone" value={form.phone ?? ""} onChange={f("phone")} placeholder="+1 555 000" />
-            </div>
-            <Field label="Company" value={form.company ?? ""} onChange={f("company")} placeholder="Acme Inc." />
-            <Field label="Address" value={form.address ?? ""} onChange={f("address")} placeholder="123 Main St" />
-            <TextareaField
-              label="Notes"
-              value={form.notes ?? ""}
-              onChange={f("notes")}
-              rows={3}
-              placeholder="Any additional notes…"
-            />
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowForm(false)}
-                className="px-4 py-2 text-sm text-ink-soft hover:text-ink hover:bg-ledger rounded-lg transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="px-4 py-2 text-sm font-medium bg-ink hover:bg-ink/90 text-paper rounded-lg transition-colors disabled:opacity-60"
-              >
-                {saving ? "Saving…" : editing ? "Save changes" : "Add client"}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
-      {/* Confirm before deleting */}
-      {confirmDelete && (
-        <ConfirmDialog
-          title="Delete client"
-          message={`Delete ${confirmDelete.fullName}? Their projects, tasks, expenses and invoices will be deleted too. This can't be undone.`}
-          busy={deletingId === confirmDelete.id}
-          onCancel={() => setConfirmDelete(null)}
-          onConfirm={() => handleDelete(confirmDelete)}
+      {panelFor !== undefined && (
+        <ClientPanel
+          client={panelFor}
+          onClose={() => setPanelFor(undefined)}
+          onSaved={afterSave}
         />
       )}
     </div>
