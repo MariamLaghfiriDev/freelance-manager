@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
@@ -12,6 +13,8 @@ import { NotFoundPanel } from "@/components/not-found-panel";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field, SelectField, TextareaField } from "@/components/form-fields";
 import { SidePanel } from "@/components/side-panel";
+import { ProjectPanel } from "@/components/project-panel";
+import { SECONDARY_BUTTON } from "@/components/page-header";
 
 interface Project {
   id: string;
@@ -21,6 +24,7 @@ interface Project {
   startDate: string | null;
   endDate: string | null;
   budget: number | null;
+  clientId: string;
   client: { fullName: string } | null;
 }
 
@@ -71,6 +75,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 }
 
 export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]">) {
+  const router = useRouter();
   const [id, setId] = useState<string | null>(null);
   const [project, setProject] = useState<Project | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -82,6 +87,12 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
   // Status control + the warning shown when tasks are still open
   const [savingStatus, setSavingStatus] = useState(false);
   const [confirmComplete, setConfirmComplete] = useState(false);
+
+  // The project itself: the list rows became plain links in 4.5, so editing
+  // and deleting a project live here now, as they do for a client.
+  const [editingProject, setEditingProject] = useState(false);
+  const [confirmDeleteProject, setConfirmDeleteProject] = useState(false);
+  const [deletingProject, setDeletingProject] = useState(false);
 
   // Task form
   const [showTaskForm, setShowTaskForm] = useState(false);
@@ -103,25 +114,43 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
     params.then(({ id }) => setId(id));
   }, [params]);
 
-  useEffect(() => {
+  /** The project with its tasks and expenses, re-read after an edit. */
+  const reload = useCallback(async () => {
     if (!id) return;
-    Promise.all([
-      api.get<Project>(`/projects/${id}`),
-      api.get<Task[]>(`/projects/${id}/tasks`),
-      api.get<Expense[]>(`/projects/${id}/expenses`),
-    ])
-      .then(([p, t, e]) => {
-        setProject(p.data);
-        setTasks(t.data);
-        setExpenses(e.data);
-      })
-      .catch((err) => {
-        // A deleted project is not an error to toast over an empty page.
-        if (isNotFound(err)) setMissing(true);
-        else showApiError(err, "Failed to load project");
-      })
-      .finally(() => setLoading(false));
+    try {
+      const [p, t, e] = await Promise.all([
+        api.get<Project>(`/projects/${id}`),
+        api.get<Task[]>(`/projects/${id}/tasks`),
+        api.get<Expense[]>(`/projects/${id}/expenses`),
+      ]);
+      setProject(p.data);
+      setTasks(t.data);
+      setExpenses(e.data);
+    } catch (err) {
+      // A deleted project is not an error to toast over an empty page.
+      if (isNotFound(err)) setMissing(true);
+      else showApiError(err, "Failed to load project");
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
+
+  async function deleteProject() {
+    if (!project) return;
+    setDeletingProject(true);
+    try {
+      await api.delete(`/projects/${project.id}`);
+      toast.success("Project deleted");
+      router.push("/projects");
+    } catch (err) {
+      showApiError(err, "Failed to delete project");
+      setDeletingProject(false);
+    }
+  }
 
   // Status
   const openTasks = tasks.filter((t) => t.status !== "done").length;
@@ -264,12 +293,28 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
             </div>
             {project.client && <p className="mt-1.5 text-ink-soft">{project.client.fullName}</p>}
           </div>
-          {project.budget && (
-            <div className="shrink-0 sm:text-right">
-              <p className="text-sm text-ink-soft">Budget</p>
-              <p className="num font-display text-2xl font-bold text-ink">{formatMoney(project.budget)}</p>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {project.budget && (
+              <div className="shrink-0 pr-2 sm:text-right">
+                <p className="text-sm text-ink-soft">Budget</p>
+                <p className="num font-display text-2xl font-bold text-ink">{formatMoney(project.budget)}</p>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setEditingProject(true)}
+              className={SECONDARY_BUTTON}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteProject(true)}
+              className="inline-flex h-11 shrink-0 items-center rounded-[9px] border border-rule bg-paper px-4 text-[15px] font-semibold text-due hover:bg-due-soft"
+            >
+              Delete
+            </button>
+          </div>
         </div>
       </div>
 
@@ -517,6 +562,27 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
           </div>
           <Field label="Category" value={expenseForm.category} onChange={(v) => setExpenseForm((p) => ({ ...p, category: v }))} placeholder="e.g. Software, Travel" />
         </SidePanel>
+      )}
+
+      {editingProject && (
+        <ProjectPanel
+          project={project}
+          onClose={() => setEditingProject(false)}
+          onSaved={() => {
+            setEditingProject(false);
+            reload();
+          }}
+        />
+      )}
+
+      {confirmDeleteProject && (
+        <ConfirmDialog
+          title="Delete project"
+          message={`Delete ${project.title}? Its tasks and expenses will be deleted too, and its invoices will no longer be linked to a project. This can't be undone.`}
+          busy={deletingProject}
+          onCancel={() => setConfirmDeleteProject(false)}
+          onConfirm={deleteProject}
+        />
       )}
 
       {/* Confirm before deleting a task or an expense */}

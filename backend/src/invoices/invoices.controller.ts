@@ -32,7 +32,7 @@ export class InvoicesController {
 
   @Get()
   findAll(@GetUser() user: User, @Query() query: InvoiceListQueryDto) {
-    return this.invoicesService.findAll(user.id, query.status, query);
+    return this.invoicesService.findAll(user.id, query);
   }
 
   @Get(':id')

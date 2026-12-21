@@ -145,8 +145,8 @@ async function signIn(page, attempt = 0) {
     // step just spent the window proving the limit works. Raising
     // AUTH_RATE_LIMIT on the API removes this wait entirely.
     console.log(
-      `      (the previous run's rate-limit step spent the ${AUTH_LIMIT}/min sign-in budget;` +
-        " start the API with AUTH_RATE_LIMIT=50 to skip this)",
+      `      (a previous run's last step spent the ${AUTH_LIMIT}/min sign-in budget` +
+        " proving the limit works; this is the only wait in the suite)",
     );
     process.stdout.write("      waiting for the window");
     await dismissToasts(page);
@@ -268,6 +268,16 @@ async function addClient(page, fields) {
   await panel.getByRole("button", { name: "Add client", exact: true }).click();
   return await toast(page);
 }
+
+/**
+ * The "New project" button in the page header.
+ *
+ * The empty state offers one too, by the same name and deliberately so, and
+ * both are on screen when a new account has no projects yet. The header's
+ * comes first in the DOM.
+ */
+const newProjectButton = (p) =>
+  p.getByRole("button", { name: /^New project$/ }).first();
 
 /** A row in the clients ledger, by the name it shows. */
 const clientRowFor = (page, name) =>
@@ -418,7 +428,7 @@ await dismissToasts(page);
 
 await step(page, "create a project for that client", async () => {
   await openPage(page, `${WEB}/projects`);
-  await page.getByRole("button", { name: /^New Project$/ }).click();
+  await newProjectButton(page).click();
   await page.getByPlaceholder("Website redesign").fill(projectTitle);
   await page.locator("select").first().selectOption({ label: clientName });
   await page.getByRole("button", { name: /^Create project$/ }).click();
@@ -486,7 +496,7 @@ await dismissToasts(page);
 
 await step(page, "filter projects by a status tab", async () => {
   await openPage(page, `${WEB}/projects`);
-  await page.getByRole("button", { name: /^Pending$/ }).click();
+  await page.getByRole("tab", { name: /^Pending/ }).click();
   await page.waitForTimeout(1500);
   const errToast = await page.locator('[role="status"]').count();
   if (errToast) {
@@ -854,7 +864,7 @@ await step(page, "every form control has a label linked to it", async () => {
   // Projects: the new-project form, with its selects and textarea.
   await openPage(page, `${WEB}/projects`);
   await dismissToasts(page);
-  await page.getByRole("button", { name: /^New Project$/ }).click();
+  await newProjectButton(page).click();
   controls = await checkLabels(page, "project form");
   if (!controls.some((c) => c.tag === "select" && c.name.startsWith("Client"))) {
     throw new Error("the project form has no labelled Client select");
@@ -975,7 +985,7 @@ await step(page, "every page shows MAD and no dollar sign", async () => {
   // And the money inputs say which currency they want.
   await openPage(page, `${WEB}/projects`);
   await dismissToasts(page);
-  await page.getByRole("button", { name: /^New Project$/ }).click();
+  await newProjectButton(page).click();
   await page.getByLabel("Budget (MAD)", { exact: true }).waitFor({ timeout: 5000 });
   await page.getByRole("button", { name: /^Cancel$/ }).click();
 
@@ -1288,7 +1298,7 @@ await step(page, "money inputs start empty with a 0.00 placeholder", async () =>
 
   await openPage(page, `${WEB}/projects`);
   await dismissToasts(page);
-  await page.getByRole("button", { name: /^New Project$/ }).click();
+  await newProjectButton(page).click();
   const budget = page.getByLabel("Budget (MAD)", { exact: true });
   await budget.waitFor({ state: "visible", timeout: 10000 });
   if ((await budget.inputValue()) !== "") {
@@ -1355,7 +1365,7 @@ await step(page, "the project, task and expense forms are side panels", async ()
 
   await openPage(page, `${WEB}/projects`);
   await dismissToasts(page);
-  await page.getByRole("button", { name: /^New Project$/ }).click();
+  await newProjectButton(page).click();
   await panelShape("project");
 
   await openPage(page, `${WEB}${projectPath}`);
@@ -1368,6 +1378,136 @@ await step(page, "the project, task and expense forms are side panels", async ()
   await panelShape("expense");
 
   return `${opened.join(", ")} — all full-height panels against the right edge, Escape closes each`;
+});
+await dismissToasts(page);
+
+// ---------------------------------------------------------------- 4.5
+// The projects ledger: tabs that count what they hold, progress per row, a
+// deadline that has passed shown in the due colour, and a client's page
+// asking the API for only that client's projects.
+
+await step(page, "projects: tab counts, progress bars and a late deadline", async () => {
+  // A project whose end date has gone by, and one that is finished. The late
+  // one must read as late; the finished one must not, whatever its dates.
+  const lateTitle = `Late Project ${stamp}`;
+  const doneTitle = `Done Project ${stamp}`;
+  const past = new Date(Date.now() - 9 * 86400000).toISOString().slice(0, 10);
+
+  const createProject = async (title, status, endDate) => {
+    await openPage(page, `${WEB}/projects`);
+    await dismissToasts(page);
+    await newProjectButton(page).click();
+    const panel = page.getByRole("dialog").first();
+    await panel.waitFor({ state: "visible", timeout: 10000 });
+    await panel.getByLabel("Title *", { exact: true }).fill(title);
+    await panel.getByLabel("Client *", { exact: true }).selectOption({ label: clientName });
+    await panel.getByLabel("Status", { exact: true }).selectOption(status);
+    if (endDate) await panel.getByLabel("End date", { exact: true }).fill(endDate);
+    await panel.getByRole("button", { name: /^Create project$/ }).click();
+    if (!/created/i.test(await toast(page))) throw new Error(`${title} was not created`);
+    await dismissToasts(page);
+  };
+
+  await createProject(lateTitle, "in_progress", past);
+  await createProject(doneTitle, "completed", past);
+
+  await openPage(page, `${WEB}/projects`);
+  await dismissToasts(page);
+  await hideDevOverlay(page);
+
+  // Every tab says how many it holds, and All is the sum of the others.
+  const tabs = page.getByRole("tab");
+  const labels = await tabs.allInnerTexts();
+  if (labels.length !== 5) throw new Error(`${labels.length} tabs, expected 5`);
+  const countOf = (text) => {
+    const m = text.replace(/\s+/g, " ").match(/(\d+)\s*$/);
+    if (!m) throw new Error(`tab "${text}" shows no count`);
+    return Number(m[1]);
+  };
+  const counts = Object.fromEntries(
+    labels.map((t) => [t.replace(/\s*\d+\s*$/, "").trim(), countOf(t)]),
+  );
+  const summed = counts.Pending + counts["In progress"] + counts.Completed + counts.Cancelled;
+  if (counts.All !== summed) {
+    throw new Error(`All says ${counts.All} but the other tabs add to ${summed}`);
+  }
+
+  // And the count on a tab is the number of rows it actually shows.
+  const rowCount = async () => page.locator('a[href^="/projects/"]').count();
+  if ((await rowCount()) !== Math.min(counts.All, 20)) {
+    throw new Error(`All shows ${await rowCount()} rows for a count of ${counts.All}`);
+  }
+  await page.getByRole("tab", { name: /^Completed/ }).click();
+  await page.waitForTimeout(800);
+  const completedRows = await rowCount();
+  if (completedRows !== Math.min(counts.Completed, 20)) {
+    throw new Error(`Completed shows ${completedRows} rows for a count of ${counts.Completed}`);
+  }
+  await page.getByRole("tab", { name: /^All/ }).click();
+  await page.waitForTimeout(800);
+
+  // The late project's dates are in the due colour; the completed one's are not.
+  const dateColour = async (title) =>
+    page
+      .locator('a[href^="/projects/"]', { hasText: title })
+      .first()
+      .locator("span.num")
+      .first()
+      .evaluate((el) => getComputedStyle(el).color);
+  const lateColour = await dateColour(lateTitle);
+  const doneColour = await dateColour(doneTitle);
+  // --color-due is #9a4512.
+  if (lateColour !== "rgb(154, 69, 18)") {
+    throw new Error(`the late project's dates are ${lateColour}, not the due colour`);
+  }
+  if (doneColour === "rgb(154, 69, 18)") {
+    throw new Error("a completed project's dates are shown as late");
+  }
+
+  // The run's own project has 21 tasks, 1 of them done: the row says so.
+  const progress = await page
+    .locator('a[href^="/projects/"]', { hasText: projectTitle })
+    .first()
+    .innerText();
+  if (!/\d+ of \d+/.test(progress)) {
+    throw new Error(`no task progress in the row: "${progress.replace(/\s+/g, " ")}"`);
+  }
+
+  // Rows are links and nothing else — no View/Edit/Delete competing with them.
+  const rowButtons = await page
+    .locator('a[href^="/projects/"] button')
+    .count();
+  if (rowButtons) throw new Error(`${rowButtons} button(s) inside a row link`);
+
+  for (const [name, w, h] of [["desktop", 1440, 900], ["mobile", 390, 844]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(300);
+    await hideDevOverlay(page);
+    await page.screenshot({ path: join(SHOTS, `projects-${name}.png`), fullPage: true });
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (width > w) throw new Error(`${name}: scrollWidth ${width} wider than ${w}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  return `tabs ${JSON.stringify(counts)}, All = the others, rows match the count, late project in the due colour, progress "${progress.match(/\d+ of \d+/)[0]}"`;
+});
+await dismissToasts(page);
+
+await step(page, "an empty tab says so instead of showing nothing", async () => {
+  await openPage(page, `${WEB}/projects`);
+  await dismissToasts(page);
+  await page.getByRole("tab", { name: /^Cancelled/ }).click();
+  await page.waitForTimeout(800);
+  const body = await page.evaluate(() => document.body.innerText);
+  if (!/No cancelled projects/i.test(body)) {
+    throw new Error(`the empty Cancelled tab says: "${body.replace(/\s+/g, " ").slice(0, 160)}"`);
+  }
+  await page.getByRole("button", { name: /^Show all projects$/ }).click();
+  await page.waitForTimeout(800);
+  if (!(await page.locator('a[href^="/projects/"]').count())) {
+    throw new Error("Show all projects did not bring the rows back");
+  }
+  return '"No cancelled projects" with a way back to All';
 });
 await dismissToasts(page);
 
@@ -1430,7 +1570,7 @@ await step(page, "clients: search, side panel, client page and New project", asy
   const theirProject = `Atlas Site ${stamp}`;
   await openPage(page, `${WEB}/projects`);
   await dismissToasts(page);
-  await page.getByRole("button", { name: /^New Project$/ }).click();
+  await newProjectButton(page).click();
   await page.getByLabel("Title *", { exact: true }).fill(theirProject);
   await page.getByLabel("Client *", { exact: true }).selectOption({ label: owner });
   await page.getByRole("button", { name: /^Create project$/ }).click();
@@ -1504,6 +1644,37 @@ await dismissToasts(page);
 
 // A neutral status pill has to look like a pill: `ledger` on `ledger` made
 // "Draft" disappear, so it is drawn with a `rule` outline on `paper` now.
+// The client page's own lists, now that 4.4 has recorded where it is.
+await step(page, "a client's page asks the API for only their projects", async () => {
+  // Watch the request the page makes: filtering in the browser is what 4.5
+  // replaced, and the only way to tell from the outside is the URL.
+  const asked = [];
+  const listen = (req) => {
+    const url = req.url();
+    if (/\/(projects|invoices)\?/.test(url)) asked.push(url);
+  };
+  page.on("request", listen);
+  await openPage(page, `${WEB}${clientPath}`);
+  await dismissToasts(page);
+  page.off("request", listen);
+
+  const filtered = asked.filter((u) => u.includes("clientId="));
+  if (filtered.length < 2) {
+    throw new Error(`the page asked for ${asked.length} list(s), ${filtered.length} by clientId`);
+  }
+
+  // And what it shows is only that client's work.
+  const section = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: /^Projects/ }) });
+  const shown = await section.locator('a[href^="/projects/"]').allInnerTexts();
+  if (shown.some((t) => t.includes(projectTitle))) {
+    throw new Error("another client's project is listed on this client's page");
+  }
+  return `${filtered.length} list requests carried clientId, ${shown.length} project(s) shown`;
+});
+await dismissToasts(page);
+
 await step(page, "a neutral status pill is visible wherever it appears", async () => {
   // Scope each lookup: "Draft" and "To do" are filter tabs and <option>s on
   // these pages too, and a tab is not the thing under test.
@@ -1818,22 +1989,33 @@ await step(page, `attempt ${AUTH_LIMIT + 1} in a minute shows the rate-limit mes
     return await toast(page);
   };
 
-  // The probe above already used one of the window's attempts.
-  const throughTheForm = AUTH_LIMIT - spentByProbe;
-  for (let n = 1; n <= throughTheForm; n += 1) {
-    const msg = await attempt();
-    if (/too many attempts/i.test(msg)) {
+  // Spend the middle of the budget straight against the API. Driving the
+  // form 49 times would take two minutes and prove nothing the API call
+  // does not; the form is what the last two attempts are for, because the
+  // message a person reads is the thing under test.
+  const viaApi = AUTH_LIMIT - spentByProbe - 1;
+  for (let n = 1; n <= viaApi; n += 1) {
+    const status = await probe();
+    if (status === 429) {
       throw new Error(
-        `rate limited on attempt ${n + spentByProbe}, before ${AUTH_LIMIT + 1}: "${msg}"`,
+        `rate limited on attempt ${n + spentByProbe}, before ${AUTH_LIMIT + 1}`,
       );
     }
-    if (!/invalid/i.test(msg)) {
-      throw new Error(
-        `attempt ${n + spentByProbe} of ${AUTH_LIMIT}: unexpected toast "${msg || "(none)"}"`,
-      );
+    if (status !== 401) {
+      throw new Error(`attempt ${n + spentByProbe} answered ${status}, expected 401`);
     }
   }
 
+  // Attempt number AUTH_LIMIT: the last one that should get through.
+  const last = await attempt();
+  if (/too many attempts/i.test(last)) {
+    throw new Error(`attempt ${AUTH_LIMIT} was already blocked: "${last}"`);
+  }
+  if (!/invalid/i.test(last)) {
+    throw new Error(`attempt ${AUTH_LIMIT} said "${last || "(none)"}"`);
+  }
+
+  // And one more, which must not.
   const blocked = await attempt();
   if (!/^Too many attempts\. Please wait a minute and try again\.$/.test(blocked)) {
     throw new Error(`attempt ${AUTH_LIMIT + 1} said "${blocked || "(none)"}"`);
@@ -1841,7 +2023,7 @@ await step(page, `attempt ${AUTH_LIMIT + 1} in a minute shows the rate-limit mes
   if (new URL(page.url()).pathname !== "/login") {
     throw new Error(`navigated to ${new URL(page.url()).pathname}`);
   }
-  return `${throughTheForm} x "Invalid credentials" through the form (limit ${AUTH_LIMIT}), then "${blocked}"`;
+  return `${AUTH_LIMIT} attempts allowed (${viaApi} via the API, then "Invalid credentials" in the form), attempt ${AUTH_LIMIT + 1}: "${blocked}"`;
 }, { expected: /Failed to load resource.*(401|429)/i });
 
 await browser.close();

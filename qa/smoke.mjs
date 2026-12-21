@@ -220,6 +220,59 @@ await call('DELETE', `/invoices/${invLate}`, null, tokA);
 await call('DELETE', `/projects/${projEnding}`, null, tokA);
 await call('DELETE', `/projects/${projCompleted}`, null, tokA);
 
+// --- Projects list: task progress, status counts and the client filter (4.5)
+r = await call('POST', '/clients', { fullName: 'Tabs Client' }, tokA);
+const clientT = r.data?.id;
+r = await call('POST', '/projects', { title: 'Tabs A', clientId: clientT, status: 'in_progress' }, tokA);
+const projT = r.data?.id;
+check('create a project for the tab counts', r.status === 201, r);
+await call('POST', `/projects/${projT}/tasks`, { title: 'One', status: 'done' }, tokA);
+await call('POST', `/projects/${projT}/tasks`, { title: 'Two', status: 'done' }, tokA);
+await call('POST', `/projects/${projT}/tasks`, { title: 'Three' }, tokA);
+r = await call('POST', `/projects/${projT}/tasks`, { title: 'Four' }, tokA);
+check('four tasks, two of them done', r.status === 201, r);
+await call('POST', '/projects', { title: 'Tabs B', clientId: clientT, status: 'completed' }, tokA);
+
+r = await call('GET', `/projects?clientId=${clientT}`, null, tokA);
+check('filter projects by clientId', r.status === 200 && rows(r.data).length === 2, r.data);
+check('a filtered project list is still paginated', isPaginated(r.data), r.data);
+const rowT = rows(r.data).find((p) => p.id === projT);
+check('a project row carries its task progress', rowT?.doneTasks === 2 && rowT?.totalTasks === 4, rowT);
+check('task counts are numbers', typeof rowT?.doneTasks === 'number', typeof rowT?.doneTasks);
+const noTasks = rows(r.data).find((p) => p.id !== projT);
+check('a project with no tasks reads 0 of 0', noTasks?.doneTasks === 0 && noTasks?.totalTasks === 0, noTasks);
+
+const counts = r.data?.statusCounts;
+check('the list answers with statusCounts', !!counts, r.data);
+check('statusCounts covers every tab, including the empty ones', counts
+  && counts.pending === 0 && counts.in_progress === 1
+  && counts.completed === 1 && counts.cancelled === 0, counts);
+check('statusCounts.all is the total for this client', counts?.all === 2, counts);
+r = await call('GET', `/projects?clientId=${clientT}&status=completed`, null, tokA);
+check('clientId and status filter together', rows(r.data).length === 1 && rows(r.data)[0].status === 'completed', rows(r.data));
+check('the tab counts ignore the status filter', r.data?.statusCounts?.all === 2 && r.data?.statusCounts?.in_progress === 1, r.data?.statusCounts);
+r = await call('GET', '/projects', null, tokA);
+check('an unfiltered list counts every project', r.data?.statusCounts?.all >= 2, r.data?.statusCounts);
+
+// Invoices take the same filter.
+r = await call('POST', '/invoices', { clientId: clientT, dueDate: due, items: [{ description: 'Work', quantity: 1, unitPrice: 40 }] }, tokA);
+check('an invoice for the filter test', r.status === 201, r);
+r = await call('GET', `/invoices?clientId=${clientT}`, null, tokA);
+check('filter invoices by clientId', r.status === 200 && rows(r.data).length === 1 && rows(r.data)[0].clientId === clientT, rows(r.data).map((i) => i.clientId));
+check('a filtered invoice list is still paginated', isPaginated(r.data), r.data);
+
+// Another user's clientId must never reach anyone's data.
+r = await call('GET', `/projects?clientId=${clientB}`, null, tokA);
+check("another user's clientId on /projects -> 404, never their rows", r.status === 404, r);
+r = await call('GET', `/invoices?clientId=${clientB}`, null, tokA);
+check("another user's clientId on /invoices -> 404, never their rows", r.status === 404, r);
+r = await call('GET', `/projects?clientId=${clientT}`, null, tokB);
+check("B cannot read A's client's projects", r.status === 404, r);
+r = await call('GET', '/projects?clientId=not-a-uuid', null, tokA);
+check('a malformed clientId -> 400, not 500', r.status === 400, r);
+r = await call('GET', '/projects', null, tokB);
+check("B's own tab counts do not include A's projects", (r.data?.statusCounts?.all ?? 0) < 2, r.data?.statusCounts);
+
 // --- Clients list: search, project count and "still owed" (4.4)
 const searchCompany = `Atlas Industries ${stamp}`;
 r = await call('POST', '/clients', { fullName: 'Salma Bennani', company: searchCompany, email: `salma${stamp}@atlas.ma` }, tokA);
@@ -323,6 +376,7 @@ check('PATCH status: null -> 400, not 500', r.status === 400, r);
 r = await call('DELETE', `/clients/${clientA}`, null, tokA);
 check('delete client -> 204', r.status === 204, r);
 await call('DELETE', `/clients/${clientS}`, null, tokA);
+await call('DELETE', `/clients/${clientT}`, null, tokA);
 
 const failed = results.filter((x) => !x.pass);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

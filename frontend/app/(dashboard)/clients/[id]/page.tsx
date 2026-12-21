@@ -19,9 +19,9 @@ import { ClientPanel, type ClientFields } from "@/components/client-panel";
  * This is where the list's rows lead, and where Edit and Delete live — the
  * list itself is a ledger of links, with nothing to mis-click.
  *
- * The API has no `clientId` filter on /projects or /invoices, so both lists
- * come back a page at a time and are narrowed here. A freelancer with more
- * than 100 projects would need that filter; nothing else here would change.
+ * Both lists are asked for by `clientId` (roadmap 4.5). They used to fetch a
+ * page of everything and filter in the browser, which quietly lost rows past
+ * the hundredth and sent data the page never showed.
  */
 
 interface Project {
@@ -31,7 +31,6 @@ interface Project {
   startDate: string | null;
   endDate: string | null;
   budget: number | null;
-  clientId: string;
 }
 
 interface Invoice {
@@ -40,10 +39,9 @@ interface Invoice {
   status: string;
   totalAmount: number;
   dueDate: string;
-  clientId: string;
 }
 
-const PAGE = { limit: 100 };
+
 
 function Detail({ label, value }: { label: string; value: string | null }) {
   return (
@@ -72,15 +70,16 @@ export default function ClientDetailPage({ params }: PageProps<"/clients/[id]">)
 
   useEffect(() => {
     if (!id) return;
+    const forClient = { params: { clientId: id, limit: 100 } };
     Promise.all([
       api.get<ClientFields>(`/clients/${id}`),
-      api.get<{ data: Project[] }>("/projects", { params: PAGE }),
-      api.get<{ data: Invoice[] }>("/invoices", { params: PAGE }),
+      api.get<{ data: Project[] }>("/projects", forClient),
+      api.get<{ data: Invoice[] }>("/invoices", forClient),
     ])
       .then(([c, p, i]) => {
         setClient(c.data);
-        setProjects(p.data.data.filter((row) => row.clientId === id));
-        setInvoices(i.data.data.filter((row) => row.clientId === id));
+        setProjects(p.data.data);
+        setInvoices(i.data.data);
       })
       .catch((err) => {
         // A deleted client is an answer, not an error to toast (3.11).

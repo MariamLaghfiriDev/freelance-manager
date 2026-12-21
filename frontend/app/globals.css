@@ -35,6 +35,21 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* A row in a ledger list (components/ledger.tsx). The two templates come in
+   as custom properties from the list, because a media query cannot live in
+   an inline style and the columns differ per page. */
+.ledger-row {
+  display: grid;
+  grid-template-columns: var(--ledger-cols-sm, 1fr auto);
+  align-items: center;
+  gap: 1rem;
+}
+@media (min-width: 48rem) {
+  .ledger-row {
+    grid-template-columns: var(--ledger-cols);
+  }
+}
+
 :focus-visible {
   outline: 2px solid var(--color-ink);
   outline-offset: 3px;

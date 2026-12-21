@@ -32,7 +32,7 @@ export class ProjectsController {
 
   @Get()
   findAll(@GetUser() user: User, @Query() query: ProjectListQueryDto) {
-    return this.projectsService.findAll(user.id, query.status, query);
+    return this.projectsService.findAll(user.id, query);
   }
 
   @Get(':id')

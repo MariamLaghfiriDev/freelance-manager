@@ -68,7 +68,7 @@ The green and orange are darker than in the earlier `fix/audit-and-landing` bran
 
 | Colour | Statuses |
 |---|---|
-| neutral | `draft`, `todo`, `pending`, `cancelled` |
+| neutral: paper background, 1px rule border, ink-soft text | `draft`, `todo`, `pending`, `cancelled` |
 | `mark` | `sent`, `in_progress` |
 | `paid` | `paid`, `done`, `completed` |
 | `due` | `overdue` |

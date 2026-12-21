@@ -13,7 +13,8 @@ import { CreateInvoiceItemDto } from './dto/create-invoice-item.dto';
 import { ClientsService } from '../clients/clients.service';
 import { ProjectsService } from '../projects/projects.service';
 import { roundMoney } from '../common/utils/money';
-import { PaginationDto, PaginatedResult } from '../common/dto/pagination.dto';
+import { PaginatedResult } from '../common/dto/pagination.dto';
+import { InvoiceListQueryDto } from '../common/dto/list-query.dto';
 
 @Injectable()
 export class InvoicesService {
@@ -122,15 +123,26 @@ export class InvoicesService {
     return this.findOne(userId, id);
   }
 
+  /**
+   * One page of invoices, optionally for a single client (roadmap 4.5).
+   *
+   * The client is checked before anything is read: `clientsService.findOne`
+   * answers 404 for another user's client, so their id can never select
+   * rows here.
+   */
   async findAll(
     userId: string,
-    status: InvoiceStatus | undefined,
-    pagination: PaginationDto,
+    query: InvoiceListQueryDto,
   ): Promise<PaginatedResult<Invoice>> {
+    const { page = 1, limit = 20, status, clientId } = query;
+    if (clientId) await this.clientsService.findOne(userId, clientId);
     await this.refreshOverdue(userId);
-    const { page = 1, limit = 20 } = pagination;
     const [data, total] = await this.invoicesRepository.findAndCount({
-      where: { userId, ...(status ? { status } : {}) },
+      where: {
+        userId,
+        ...(status ? { status } : {}),
+        ...(clientId ? { clientId } : {}),
+      },
       relations: ['client', 'project', 'items'],
       order: { createdAt: 'DESC' },
       skip: (page - 1) * limit,

@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import api from "@/lib/axios";
 import { formatMoney } from "@/lib/format";
 import { showApiError } from "@/lib/api-error";
 import { ClientPanel, type ClientFields } from "@/components/client-panel";
+import { PageHeader, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/page-header";
+import { Ledger, LedgerRow } from "@/components/ledger";
 
 /**
  * The clients ledger (roadmap 4.4, design/screens/Clients.html).
@@ -31,9 +32,8 @@ interface ClientList {
 /** Wait this long after the last keystroke before asking the API. */
 const SEARCH_DEBOUNCE_MS = 300;
 
-/** The ledger's columns: name and what is owed survive on a phone. */
-const COLUMNS =
-  "grid grid-cols-[1fr_auto] items-center gap-4 md:grid-cols-[2fr_2fr_90px_130px]";
+/** Name and what is owed are the two columns a phone keeps. */
+const COLUMNS = "2fr 2fr 90px 130px";
 
 /** The four avatar tints from the design, rotated down the list. */
 const TINTS = ["bg-paid-soft", "bg-mark", "bg-ledger", "bg-due-soft"];
@@ -106,38 +106,31 @@ export default function ClientsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Title and search */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="font-display text-[28px] font-bold tracking-[-0.02em] sm:text-4xl">
-          Clients{" "}
-          <span className="num align-baseline text-2xl font-medium text-ink-soft">
-            {total}
-          </span>
-        </h1>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-[9px] border border-rule bg-paper px-3.5 focus-within:border-ink sm:min-w-[290px]">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="shrink-0 text-ink-soft" aria-hidden="true">
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-3.5-3.5" />
-            </svg>
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              aria-label="Search clients"
-              placeholder="Search by name or company"
-              className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-soft"
-            />
-          </label>
-          <button
-            type="button"
-            onClick={openAdd}
-            className="inline-flex h-11 shrink-0 items-center rounded-[9px] bg-ink px-4 text-[15px] font-semibold text-paper hover:bg-ink/90"
-          >
-            Add client
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Clients"
+        count={total}
+        actions={
+          <>
+            <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-[9px] border border-rule bg-paper px-3.5 focus-within:border-ink sm:min-w-[290px]">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="shrink-0 text-ink-soft" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
+              </svg>
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                aria-label="Search clients"
+                placeholder="Search by name or company"
+                className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-soft"
+              />
+            </label>
+            <button type="button" onClick={openAdd} className={PRIMARY_BUTTON}>
+              Add client
+            </button>
+          </>
+        }
+      />
 
       {/* The ledger */}
       {loading ? (
@@ -157,7 +150,7 @@ export default function ClientsPage() {
               <button
                 type="button"
                 onClick={() => setSearch("")}
-                className="mt-6 inline-flex h-11 items-center rounded-[9px] border border-rule bg-paper px-4 text-[15px] font-semibold hover:bg-ledger"
+                className={`mt-6 ${SECONDARY_BUTTON}`}
               >
                 Clear search
               </button>
@@ -173,7 +166,7 @@ export default function ClientsPage() {
               <button
                 type="button"
                 onClick={openAdd}
-                className="mt-6 inline-flex h-11 items-center rounded-[9px] bg-ink px-5 text-[15px] font-semibold text-paper hover:bg-ink/90"
+                className={`mt-6 ${PRIMARY_BUTTON}`}
               >
                 Add your first client
               </button>
@@ -181,22 +174,17 @@ export default function ClientsPage() {
           )}
         </div>
       ) : (
-        <div className="border-t-2 border-ink">
-          <div
-            className={`${COLUMNS} hidden border-b border-rule py-2.5 text-[13px] text-ink-soft md:grid`}
-            aria-hidden="true"
-          >
-            <span>Client</span>
-            <span>Contact</span>
-            <span className="text-right">Projects</span>
-            <span className="text-right">Still owed</span>
-          </div>
+        <Ledger
+          columns={COLUMNS}
+          headings={[
+            "Client",
+            "Contact",
+            { label: "Projects", align: "right" },
+            { label: "Still owed", align: "right" },
+          ]}
+        >
           {clients.map((client, i) => (
-            <Link
-              key={client.id}
-              href={`/clients/${client.id}`}
-              className={`${COLUMNS} border-b border-rule py-4 hover:bg-paper`}
-            >
+            <LedgerRow key={client.id} href={`/clients/${client.id}`}>
               <span className="flex min-w-0 items-center gap-3">
                 <span
                   className={`grid h-[38px] w-[38px] flex-none place-items-center rounded-[10px] font-display text-sm font-bold ${TINTS[i % TINTS.length]}`}
@@ -242,9 +230,9 @@ export default function ClientsPage() {
                   </>
                 )}
               </span>
-            </Link>
+            </LedgerRow>
           ))}
-        </div>
+        </Ledger>
       )}
 
       {/* Pagination */}

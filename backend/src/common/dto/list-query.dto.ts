@@ -1,4 +1,10 @@
-import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsEnum,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from 'class-validator';
 import { PaginationDto } from './pagination.dto';
 import { ProjectStatus } from '../../projects/project.entity';
 import { InvoiceStatus } from '../../invoices/invoice.entity';
@@ -15,12 +21,22 @@ export class ProjectListQueryDto extends PaginationDto {
   @IsOptional()
   @IsEnum(ProjectStatus)
   status?: ProjectStatus;
+
+  /** One client's projects. Ownership is checked before anything is read. */
+  @IsOptional()
+  @IsUUID()
+  clientId?: string;
 }
 
 export class InvoiceListQueryDto extends PaginationDto {
   @IsOptional()
   @IsEnum(InvoiceStatus)
   status?: InvoiceStatus;
+
+  /** One client's invoices. Ownership is checked before anything is read. */
+  @IsOptional()
+  @IsUUID()
+  clientId?: string;
 }
 
 /**
