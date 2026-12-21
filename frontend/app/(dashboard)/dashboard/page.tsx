@@ -183,7 +183,7 @@ export default function DashboardPage() {
             Add client
           </Link>
           <Link
-            href="/invoices"
+            href="/invoices/new"
             className="inline-flex h-11 items-center rounded-[9px] bg-ink px-4 text-[15px] font-semibold text-paper hover:bg-ink/90"
           >
             Create invoice

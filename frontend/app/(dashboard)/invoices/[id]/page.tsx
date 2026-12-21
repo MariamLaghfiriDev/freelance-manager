@@ -117,6 +117,12 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
             </span>
           )}
           <Link
+            href={`/invoices/${invoice.id}/edit`}
+            className="flex h-11 items-center rounded-[9px] border border-rule bg-paper px-4 text-sm font-semibold text-ink hover:bg-ledger"
+          >
+            Edit
+          </Link>
+          <Link
             href={`/invoices/${invoice.id}/print`}
             target="_blank"
             className="flex h-11 items-center gap-2 rounded-[9px] border border-rule bg-paper px-4 text-sm font-semibold text-ink-soft transition-colors hover:text-ink"

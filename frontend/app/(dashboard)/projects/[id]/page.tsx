@@ -739,7 +739,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
               )}
             </div>
             <Link
-              href={`/invoices?client=${project.clientId}&project=${project.id}`}
+              href={`/invoices/new?clientId=${project.clientId}&projectId=${project.id}`}
               className={`mt-3.5 w-full justify-center ${PRIMARY_BUTTON}`}
             >
               Create invoice from this project

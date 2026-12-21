@@ -50,6 +50,21 @@ body {
   }
 }
 
+/* A line in the invoice editor (components/invoice-editor.tsx).
+   Below md the row is a stacked card and its grid comes from Tailwind on the
+   element itself; from md up it is the design's five-column row. Only the
+   md half lives here, because a rule outside a layer beats every Tailwind
+   utility — which is why this file must not set `display` for the phone
+   size, or `hidden` on the column headings could not win. */
+@media (min-width: 48rem) {
+  .invoice-line {
+    display: grid;
+    grid-template-columns: 1fr 90px 130px 120px 40px;
+    align-items: center;
+    gap: 0.75rem;
+  }
+}
+
 :focus-visible {
   outline: 2px solid var(--color-ink);
   outline-offset: 3px;

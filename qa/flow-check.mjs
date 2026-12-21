@@ -51,6 +51,8 @@ const projectTitle = `Flow Project ${stamp}`;
 /** Filled in by the desktop steps, revisited by the phone steps. */
 let projectPath = null;
 let invoicePath = null;
+/** The invoice built through the 4.7 editor, revisited by the edit steps. */
+let editorInvoicePath = null;
 let clientPath = null;
 
 const results = [];
@@ -288,6 +290,114 @@ const logExpenseButton = (p) =>
  */
 const newProjectButton = (p) =>
   p.getByRole("button", { name: /^New project$/ }).first();
+
+/**
+ * The signed-in user's token, out of the session saved after the one real
+ * sign-in. Steps that need a fixture rather than a journey use it to build
+ * one straight against the API.
+ */
+function sessionToken() {
+  const item = savedSession?.origins?.[0]?.localStorage?.find(
+    (i) => i.name === "token",
+  );
+  if (!item) throw new Error("no token in the saved session");
+  return item.value;
+}
+
+async function apiPost(path, body) {
+  const res = await fetch(`${API}${path}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${sessionToken()}`,
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    throw new Error(`POST ${path} answered ${res.status}: ${await res.text()}`);
+  }
+  return res.json();
+}
+
+// ----------------------------------------------------------------- 4.7
+// The invoice editor is a page of its own now (/invoices/new and
+// /invoices/[id]/edit), so every step that used to open a modal over the
+// list drives it through these.
+
+/** Pick an option that may still be loading (the project list waits on the client). */
+async function chooseOption(select, label) {
+  await select.waitFor({ state: "visible", timeout: 10000 });
+  await select
+    .locator("option", { hasText: label })
+    .first()
+    .waitFor({ state: "attached", timeout: 10000 });
+  await select.selectOption({ label });
+}
+
+/** Type a set of lines into the editor, adding rows as it goes. */
+async function fillInvoiceLines(page, lines) {
+  for (const [i, line] of lines.entries()) {
+    if (i > 0) {
+      await page.getByRole("button", { name: "Add line", exact: true }).click();
+    }
+    const n = i + 1;
+    await page.getByLabel(`Description, line ${n} *`, { exact: true }).fill(line.description);
+    await page.getByLabel(`Quantity, line ${n} *`, { exact: true }).fill(String(line.quantity));
+    await page
+      .getByLabel(`Unit price (MAD), line ${n} *`, { exact: true })
+      .fill(String(line.unitPrice));
+  }
+}
+
+/** The running total under the lines, as the editor writes it. */
+const liveTotal = (page) => page.locator("output").first().innerText();
+
+/** The invoice number on an invoice page, once it has loaded. */
+async function invoiceNumberOn(page) {
+  const heading = page.getByRole("heading", { level: 1 });
+  await heading.waitFor({ state: "visible", timeout: 10000 });
+  return (await heading.innerText()).trim();
+}
+
+/**
+ * Fill in the whole editor and save it. Returns where it landed and the
+ * number the invoice was given, because saving goes to the invoice page.
+ */
+async function createInvoice(page, { client, project, dueDate, lines, send = false }) {
+  await openPage(page, `${WEB}/invoices/new`);
+  await dismissToasts(page);
+  await chooseOption(page.getByLabel("Client *", { exact: true }), client);
+  if (project) {
+    await chooseOption(page.getByLabel("Project", { exact: true }), project);
+  }
+  if (dueDate) {
+    await page.getByLabel("Due date *", { exact: true }).fill(dueDate);
+  }
+  await fillInvoiceLines(page, lines);
+  await page
+    .getByRole("button", { name: send ? "Save and mark as sent" : "Save draft", exact: true })
+    .click();
+  await page.waitForURL(/\/invoices\/[0-9a-f-]{36}$/, { timeout: 15000 });
+  const number = await invoiceNumberOn(page);
+  return { path: new URL(page.url()).pathname, number };
+}
+
+/**
+ * Leave the editor through Cancel, answering the unsaved-changes dialog if
+ * the step typed anything. Both buttons are called Cancel — the editor's
+ * comes first in the DOM, the dialog's is inside the dialog.
+ */
+async function leaveEditor(page) {
+  await page.getByRole("button", { name: /^Cancel$/ }).first().click();
+  const dialog = page.getByRole("dialog");
+  if (await dialog.count()) {
+    await dialog.getByRole("button", { name: /^Leave without saving$/ }).click();
+  }
+  await page.waitForURL(
+    (url) => !/^\/invoices\/(new|[0-9a-f-]{36}\/edit)$/.test(url.pathname),
+    { timeout: 10000 },
+  );
+}
 
 /** A row in the clients ledger, by the name it shows. */
 const clientRowFor = (page, name) =>
@@ -544,28 +654,29 @@ await step(page, "filter projects by a status tab", async () => {
 await dismissToasts(page);
 
 await step(page, "create an invoice for the project", async () => {
+  // The editor is a page since 4.7: New invoice on the list is a link to
+  // /invoices/new, and saving lands on the invoice itself.
   await openPage(page, `${WEB}/invoices`);
-  await page.getByRole("button", { name: /^New Invoice$/ }).click();
-  const selects = page.locator("select");
-  await selects.nth(0).selectOption({ label: clientName });
-  await selects.nth(1).selectOption({ label: projectTitle });
-  await page.locator('input[type="date"]').first().fill("2026-12-31");
-  await page.getByPlaceholder("Service description").first().fill("Design work");
-  const numbers = page.locator('input[type="number"]');
-  await numbers.nth(0).fill("2");
-  await numbers.nth(1).fill("25.5");
-  await page.getByRole("button", { name: /^Create invoice$/ }).click();
-  const msg = await toast(page);
-  if (!/created/i.test(msg)) throw new Error(`unexpected toast: "${msg || "(none)"}"`);
   await dismissToasts(page);
-  // The page refreshes its list after saving without awaiting it, so wait for
-  // the row rather than reading the body mid-refetch.
-  await page.waitForSelector("text=51.00 MAD", { timeout: 10000 });
-  invoicePath = await page
-    .locator('a[href^="/invoices/"]')
-    .first()
-    .getAttribute("href");
-  return `toast: "${msg}" — total shows 51.00 MAD`;
+  await page.getByRole("link", { name: /^New invoice$/ }).click();
+  await page.waitForURL(/\/invoices\/new$/, { timeout: 10000 });
+  await chooseOption(page.getByLabel("Client *", { exact: true }), clientName);
+  await chooseOption(page.getByLabel("Project", { exact: true }), projectTitle);
+  await page.getByLabel("Due date *", { exact: true }).fill("2026-12-31");
+  await fillInvoiceLines(page, [
+    { description: "Design work", quantity: 2, unitPrice: "25.5" },
+  ]);
+  const live = (await liveTotal(page)).trim();
+  if (live !== "51.00 MAD") throw new Error(`the live total reads "${live}"`);
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.waitForURL(/\/invoices\/[0-9a-f-]{36}$/, { timeout: 15000 });
+  invoicePath = new URL(page.url()).pathname;
+  const number = await invoiceNumberOn(page);
+  const text = await page.evaluate(() => document.body.innerText);
+  if (!text.includes("51.00 MAD")) {
+    throw new Error(`the saved invoice does not show 51.00 MAD: ${text.replace(/\s+/g, " ").slice(0, 160)}`);
+  }
+  return `${number} saved from /invoices/new — live total ${live}, invoice page agrees`;
 });
 
 // ---------------------------------------------------------------- 3.6
@@ -596,25 +707,18 @@ await step(page, "mark an invoice as sent, then paid, and see it on the dashboar
   const before = await earnedTotal(page);
 
   // A second invoice of its own, so the amount added is known exactly.
-  await openPage(page, `${WEB}/invoices`);
-  await page.getByRole("button", { name: /^New Invoice$/ }).click();
-  const selects = page.locator("select");
-  await selects.nth(0).selectOption({ label: clientName });
-  await page.locator('input[type="date"]').first().fill("2026-12-31");
-  await page.getByPlaceholder("Service description").first().fill("Consulting");
-  const numbers = page.locator('input[type="number"]');
-  await numbers.nth(0).fill("3");
-  await numbers.nth(1).fill("40");
-  await page.getByRole("button", { name: /^Create invoice$/ }).click();
-  if (!/created/i.test(await toast(page))) throw new Error("the draft invoice was not created");
+  // Saving goes straight to it, which is also where the status buttons are.
+  const { path: draftPath } = await createInvoice(page, {
+    client: clientName,
+    dueDate: "2026-12-31",
+    lines: [{ description: "Consulting", quantity: 3, unitPrice: "40" }],
+  });
   await dismissToasts(page);
-
-  // Open it: a draft offers "Mark as sent" and nothing else.
-  await page.waitForSelector("text=120.00 MAD", { timeout: 10000 });
-  const row = page.locator("tr", { hasText: "120.00 MAD" }).first();
-  await row.locator('a[href^="/invoices/"]').first().click();
-  await page.waitForURL(/\/invoices\/[0-9a-f-]{36}$/, { timeout: 10000 });
-  const draftPath = new URL(page.url()).pathname;
+  const body = await page.evaluate(() => document.body.innerText);
+  if (!body.includes("120.00 MAD")) {
+    throw new Error(`the new draft does not total 120.00 MAD: ${body.replace(/\s+/g, " ").slice(0, 160)}`);
+  }
+  // A draft offers "Mark as sent" and nothing else.
   if (await page.getByRole("button", { name: /^Mark as paid$/ }).count()) {
     throw new Error("a draft invoice offers 'Mark as paid'");
   }
@@ -938,11 +1042,11 @@ await step(page, "every form control has a label linked to it", async () => {
   await page.getByRole("button", { name: /^Cancel$/ }).click();
 
   // Invoices: the line items are the hard case — a grid of unlabelled cells
-  // before 3.8, each with its own hidden label now.
-  await openPage(page, `${WEB}/invoices`);
+  // before 3.8, each with its own label now. The editor is its own page
+  // since 4.7, so there is no modal to open first.
+  await openPage(page, `${WEB}/invoices/new`);
   await dismissToasts(page);
-  await page.getByRole("button", { name: /^New Invoice$/ }).click();
-  await page.getByRole("button", { name: /^\+ Add line item$/ }).click();
+  await page.getByRole("button", { name: "Add line", exact: true }).click();
   controls = await checkLabels(page, "invoice form");
   const lineNames = controls.map((c) => c.name).filter((n) => /line \d/.test(n));
   if (lineNames.length !== 6) {
@@ -953,35 +1057,40 @@ await step(page, "every form control has a label linked to it", async () => {
   }
   summary.push(`invoice ${controls.length} (${lineNames.length} line cells)`);
 
-  // A field-level error is announced through the field, not only as a toast.
-  // `required` already stops an empty description, and the browser's own
-  // bubble never reaches our handler — so use the case it lets through: a
-  // description of nothing but spaces.
-  await page.locator("select").first().selectOption({ label: clientName });
-  await page.locator('input[type="date"]').first().fill("2026-12-31");
-  // Everything else has to satisfy the browser's own rules first (a unit
-  // price of 0 fails min="0.01" and the form never submits), so fill the
-  // numbers through the new labels and leave only the descriptions blank.
+  // An error belongs to the field it is about (4.7): the description that is
+  // nothing but spaces, and the unit price that was never filled in, each
+  // carry their own message through aria-describedby.
+  await chooseOption(page.getByLabel("Client *", { exact: true }), clientName);
+  await page.getByLabel("Due date *", { exact: true }).fill("2026-12-31");
   for (const line of [1, 2]) {
     await page.getByLabel(`Description, line ${line} *`, { exact: true }).fill("   ");
     await page.getByLabel(`Quantity, line ${line} *`, { exact: true }).fill("1");
-    await page.getByLabel(`Unit price (MAD), line ${line} *`, { exact: true }).fill("10");
   }
-  await page.getByRole("button", { name: /^Create invoice$/ }).click();
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
   const errToast = await toast(page);
-  if (!/description/i.test(errToast)) {
-    throw new Error(`expected the empty-description error, got: "${errToast || "(none)"}"`);
+  if (!/highlighted/i.test(errToast)) {
+    throw new Error(`expected the "check the highlighted fields" error, got: "${errToast || "(none)"}"`);
   }
   await dismissToasts(page);
-  const described = (await formControls(page)).filter((c) =>
-    c.describedBy.some((d) => /need a description/i.test(d)),
+  const wired = await formControls(page);
+  const needDescription = wired.filter((c) =>
+    c.describedBy.some((d) => /Describe this line/i.test(d)),
   );
-  if (described.length !== 6) {
-    throw new Error(`${described.length} line cells point at the error message, expected 6`);
+  const needPrice = wired.filter((c) =>
+    c.describedBy.some((d) => /More than 0/i.test(d)),
+  );
+  if (needDescription.length !== 2 || needPrice.length !== 2) {
+    throw new Error(
+      `${needDescription.length} description cell(s) and ${needPrice.length} price cell(s) point at their own message, expected 2 and 2`,
+    );
   }
-  await page.getByRole("button", { name: /^Cancel$/ }).click();
+  // And the message sits on the right cell, not on the whole block.
+  if (!needDescription.every((c) => /^Description, line/.test(c.name))) {
+    throw new Error(`a non-description cell carries the description error: ${needDescription.map((c) => c.name).join(", ")}`);
+  }
+  await leaveEditor(page);
 
-  return `${summary.join(", ")} controls, all named and reachable by getByLabel; the line-item error is wired with aria-describedby`;
+  return `${summary.join(", ")} controls, all named and reachable by getByLabel; each line error is on its own cell via aria-describedby`;
 });
 await dismissToasts(page);
 
@@ -1133,19 +1242,15 @@ await dismissToasts(page);
 await step(page, "the dashboard flags an overdue invoice and links to it", async () => {
   // An invoice whose due date has passed: /dashboard re-flags it as overdue.
   const due = new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10);
-  await openPage(page, `${WEB}/invoices`);
+  // "Save and mark as sent" is what gives a new invoice the sent status
+  // (4.7): the two buttons are the status on a new invoice.
+  const { number } = await createInvoice(page, {
+    client: clientName,
+    dueDate: due,
+    lines: [{ description: "Late work", quantity: 1, unitPrice: "180" }],
+    send: true,
+  });
   await dismissToasts(page);
-  await page.getByRole("button", { name: /^New Invoice$/ }).click();
-  await page.getByLabel("Client *", { exact: true }).selectOption({ label: clientName });
-  await page.getByLabel("Status", { exact: true }).selectOption("sent");
-  await page.getByLabel("Due date *", { exact: true }).fill(due);
-  await page.getByLabel("Description, line 1 *", { exact: true }).fill("Late work");
-  await page.getByLabel("Quantity, line 1 *", { exact: true }).fill("1");
-  await page.getByLabel("Unit price (MAD), line 1 *", { exact: true }).fill("180");
-  await page.getByRole("button", { name: /^Create invoice$/ }).click();
-  if (!/created/i.test(await toast(page))) throw new Error("the overdue invoice was not created");
-  await dismissToasts(page);
-  const number = await page.locator("tr", { hasText: "180.00 MAD" }).first().locator("td").first().innerText();
 
   await openPage(page, `${WEB}/dashboard`);
   await dismissToasts(page);
@@ -1361,9 +1466,8 @@ await step(page, "money inputs start empty with a 0.00 placeholder", async () =>
   checks.push("expense amount");
   await page.getByRole("button", { name: /^Cancel$/ }).click();
 
-  await openPage(page, `${WEB}/invoices`);
+  await openPage(page, `${WEB}/invoices/new`);
   await dismissToasts(page);
-  await page.getByRole("button", { name: /^New Invoice$/ }).click();
   const price = page.getByLabel("Unit price (MAD), line 1 *", { exact: true });
   await price.waitFor({ state: "visible", timeout: 10000 });
   if ((await price.inputValue()) !== "") {
@@ -1374,7 +1478,7 @@ await step(page, "money inputs start empty with a 0.00 placeholder", async () =>
     throw new Error(`quantity starts at "${await qty.inputValue()}", expected 1`);
   }
   checks.push("unit price (quantity still 1)");
-  await page.getByRole("button", { name: /^Cancel$/ }).click();
+  await leaveEditor(page);
 
   return checks.join(", ") + " all start empty";
 });
@@ -1558,7 +1662,7 @@ await step(page, '"Create invoice from this project" arrives with both filled in
   await openPage(page, `${WEB}${projectPath}`);
   await dismissToasts(page);
   await page.getByRole("link", { name: /^Create invoice from this project$/ }).click();
-  await page.waitForURL(/\/invoices\?client=[0-9a-f-]+&project=[0-9a-f-]+/, { timeout: 10000 });
+  await page.waitForURL(/\/invoices\/new\?clientId=[0-9a-f-]+&projectId=[0-9a-f-]+/, { timeout: 10000 });
 
   const clientSelect = page.getByLabel("Client *", { exact: true });
   await clientSelect.waitFor({ state: "visible", timeout: 10000 });
@@ -1580,8 +1684,178 @@ await step(page, '"Create invoice from this project" arrives with both filled in
   if (chosenProject !== projectTitle) {
     throw new Error(`the form opened on project "${chosenProject}", not "${projectTitle}"`);
   }
-  await page.getByRole("button", { name: /^Cancel$/ }).click();
-  return `client "${chosenClient}" and project "${chosenProject}" already chosen`;
+  // Nothing was typed, so Cancel leaves without asking anything.
+  await leaveEditor(page);
+  return `/invoices/new opened with client "${chosenClient}" and project "${chosenProject}" already chosen`;
+});
+await dismissToasts(page);
+
+// ---------------------------------------------------------------- 4.7
+// The invoice editor as a page: suggestions from the project, a total that
+// follows what is typed and survives the save, and a question before the
+// page is left with unsaved work on it.
+
+await step(page, "the editor suggests a project's done work, and the totals agree", async () => {
+  // A project of its own, so what is on offer is exactly what this step put
+  // there: one done task, one expense, and one task that is not done.
+  const label = `Editor ${stamp}`;
+  const client = await apiPost("/clients", { fullName: `${label} Client` });
+  const project = await apiPost("/projects", { title: `${label} Project`, clientId: client.id });
+  await apiPost(`/projects/${project.id}/tasks`, { title: `${label} done task`, status: "done" });
+  await apiPost(`/projects/${project.id}/tasks`, { title: `${label} open task` });
+  await apiPost(`/projects/${project.id}/expenses`, {
+    description: `${label} hosting`,
+    amount: 25.5,
+    date: "2026-12-01",
+  });
+
+  await openPage(page, `${WEB}/invoices/new?clientId=${client.id}&projectId=${project.id}`);
+  await dismissToasts(page);
+  const panel = page.getByRole("region", { name: "Suggested from this project" });
+  await panel.waitFor({ state: "visible", timeout: 10000 });
+  const chips = await panel.getByRole("button").allInnerTexts();
+  if (chips.length !== 2) {
+    throw new Error(`${chips.length} suggestions offered, expected 2: ${chips.join(" | ")}`);
+  }
+  if (chips.join(" ").includes("open task")) {
+    throw new Error("a task that is not done was offered as a line");
+  }
+
+  const taskChip = panel.getByRole("button", { name: new RegExp(`${label} done task`) });
+  const expenseChip = panel.getByRole("button", { name: new RegExp(`${label} hosting`) });
+  await taskChip.click();
+  await expenseChip.click();
+
+  // The task brings its title and no price; the expense brings its amount.
+  const value = (name) => page.getByLabel(name, { exact: true }).inputValue();
+  if ((await value("Description, line 1 *")) !== `${label} done task`) {
+    throw new Error(`line 1 reads "${await value("Description, line 1 *")}"`);
+  }
+  if ((await value("Unit price (MAD), line 1 *")) !== "") {
+    throw new Error(`the task arrived priced at "${await value("Unit price (MAD), line 1 *")}"`);
+  }
+  if ((await value("Description, line 2 *")) !== `${label} hosting`) {
+    throw new Error(`line 2 reads "${await value("Description, line 2 *")}"`);
+  }
+  if (Number(await value("Unit price (MAD), line 2 *")) !== 25.5) {
+    throw new Error(`the expense arrived at "${await value("Unit price (MAD), line 2 *")}", expected 25.5`);
+  }
+
+  // Added once: both now read as added, and clicking again adds nothing.
+  if (await taskChip.isEnabled()) throw new Error("an added suggestion can be added again");
+  const readAsAdded = await panel.getByRole("button", { name: /added$/ }).count();
+  if (readAsAdded !== 2) {
+    throw new Error(`${readAsAdded} suggestions say they are added, expected 2`);
+  }
+  await taskChip.click({ force: true, timeout: 2000 }).catch(() => {});
+  const lineCount = await page.getByLabel(/^Description, line \d+ \*$/).count();
+  if (lineCount !== 2) throw new Error(`${lineCount} lines after a second click, expected 2`);
+
+  // The total follows what is typed: 2 x 400 + 1 x 25.50.
+  await page.getByLabel("Quantity, line 1 *", { exact: true }).fill("2");
+  await page.getByLabel("Unit price (MAD), line 1 *", { exact: true }).fill("400");
+  const live = (await liveTotal(page)).trim();
+  if (live !== "825.50 MAD") throw new Error(`the live total reads "${live}", expected 825.50 MAD`);
+
+  const widths = [];
+  for (const [name, w, h] of [["desktop", 1440, 900], ["mobile", 390, 844]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(300);
+    await hideDevOverlay(page);
+    await page.screenshot({ path: join(SHOTS, `invoice-editor-${name}.png`), fullPage: true });
+    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (scrollWidth > w) throw new Error(`${name}: scrollWidth ${scrollWidth} wider than ${w}`);
+    widths.push(`${name} ${scrollWidth}px`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // And what the invoice is worth once saved is what the editor said.
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.waitForURL(/\/invoices\/[0-9a-f-]{36}$/, { timeout: 15000 });
+  editorInvoicePath = new URL(page.url()).pathname;
+  const number = await invoiceNumberOn(page);
+  const saved = await page.evaluate(() => document.body.innerText);
+  if (!saved.includes("825.50 MAD")) {
+    throw new Error(`${number} does not total 825.50 MAD: ${saved.replace(/\s+/g, " ").slice(0, 160)}`);
+  }
+  return `2 suggestions (the open task withheld), added once each, live ${live} = saved total on ${number}; ${widths.join(", ")}`;
+});
+await dismissToasts(page);
+
+await step(page, "editing an invoice changes a quantity and the total follows", async () => {
+  await openPage(page, `${WEB}${editorInvoicePath}`);
+  await dismissToasts(page);
+  await page.getByRole("link", { name: /^Edit$/ }).click();
+  await page.waitForURL(/\/invoices\/[0-9a-f-]{36}\/edit$/, { timeout: 10000 });
+
+  const qty = page.getByLabel("Quantity, line 1 *", { exact: true });
+  await qty.waitFor({ state: "visible", timeout: 10000 });
+  if ((await qty.inputValue()) !== "2") {
+    throw new Error(`the editor opened on quantity "${await qty.inputValue()}", expected 2`);
+  }
+  const before = (await liveTotal(page)).trim();
+  await qty.fill("3");
+  const after = (await liveTotal(page)).trim();
+  if (after !== "1,225.50 MAD") {
+    throw new Error(`after 2 -> 3 the total reads "${after}", expected 1,225.50 MAD`);
+  }
+
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await page.waitForURL(/\/invoices\/[0-9a-f-]{36}$/, { timeout: 15000 });
+  await invoiceNumberOn(page);
+  const text = await page.evaluate(() => document.body.innerText);
+  if (!text.includes("1,225.50 MAD")) {
+    throw new Error(`the saved invoice does not total 1,225.50 MAD: ${text.replace(/\s+/g, " ").slice(0, 160)}`);
+  }
+  return `quantity 2 -> 3, total ${before} -> ${after}, and the invoice page agrees`;
+});
+await dismissToasts(page);
+
+await step(page, "leaving the editor with unsaved changes asks first", async () => {
+  const invoicesLink = () => page.locator('a[href="/invoices"]:visible').first();
+
+  await openPage(page, `${WEB}${editorInvoicePath}/edit`);
+  await dismissToasts(page);
+  const desc = page.getByLabel("Description, line 1 *", { exact: true });
+  await desc.waitFor({ state: "visible", timeout: 10000 });
+  const here = new URL(page.url()).pathname;
+  await desc.fill("Changed but not saved");
+
+  await invoicesLink().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor({ state: "visible", timeout: 5000 });
+  const asked = (await dialog.innerText()).replace(/\s+/g, " ").trim();
+  if (!/without saving/i.test(asked)) throw new Error(`the dialog says "${asked}"`);
+
+  // Cancel keeps both the page and what was typed on it.
+  await dialog.getByRole("button", { name: /^Cancel$/ }).click();
+  await page.waitForTimeout(400);
+  if (new URL(page.url()).pathname !== here) {
+    throw new Error(`Cancel left anyway, now on ${new URL(page.url()).pathname}`);
+  }
+  if ((await desc.inputValue()) !== "Changed but not saved") {
+    throw new Error("Cancel kept the page but lost the change");
+  }
+
+  // Confirming goes, and the invoice keeps the line it was saved with.
+  await invoicesLink().click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Leave without saving$/ }).click();
+  await page.waitForURL(/\/invoices$/, { timeout: 10000 });
+  await openPage(page, `${WEB}${editorInvoicePath}`);
+  await dismissToasts(page);
+  if ((await page.evaluate(() => document.body.innerText)).includes("Changed but not saved")) {
+    throw new Error("an abandoned edit reached the invoice");
+  }
+
+  // An editor nobody typed in asks nothing.
+  await openPage(page, `${WEB}${editorInvoicePath}/edit`);
+  await dismissToasts(page);
+  await page.getByLabel("Description, line 1 *", { exact: true }).waitFor({ state: "visible", timeout: 10000 });
+  await invoicesLink().click();
+  await page.waitForURL(/\/invoices$/, { timeout: 10000 });
+  if (await page.getByRole("dialog").count()) throw new Error("an untouched editor still asked");
+
+  return `"${asked.slice(0, 48)}…" — Cancel keeps the page and the edit, confirming leaves it behind, untouched asks nothing`;
 });
 await dismissToasts(page);
 
