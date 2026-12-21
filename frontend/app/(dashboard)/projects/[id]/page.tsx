@@ -14,7 +14,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field, SelectField, TextareaField } from "@/components/form-fields";
 import { SidePanel } from "@/components/side-panel";
 import { ProjectPanel } from "@/components/project-panel";
-import { SECONDARY_BUTTON } from "@/components/page-header";
+import { PageHeader, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/page-header";
 
 interface Project {
   id: string;
@@ -44,12 +44,120 @@ interface Expense {
   category: string | null;
 }
 
+interface Invoice {
+  id: string;
+  invoiceNumber: string;
+  status: string;
+  totalAmount: number;
+  dueDate: string;
+}
+
+/** What GET /projects/:id/summary answers with (roadmap 4.6). */
+interface Summary {
+  budget: number | null;
+  invoiced: number;
+  paid: number;
+  expenses: number;
+  openTasks: number;
+  doneTasks: number;
+}
+
 /** Emptying one of these in an edit form clears it on the server. */
 const CLEARABLE_TASK = ["description", "dueDate"] as const;
 const CLEARABLE_EXPENSE = ["category"] as const;
 
 const TASK_STATUSES = ["todo", "in_progress", "done"];
 const PROJECT_STATUSES = ["pending", "in_progress", "completed", "cancelled"];
+
+/**
+ * What the project has cost and earned, against its budget (roadmap 4.6,
+ * design/screens/Project.html).
+ *
+ * The bar is only drawn when there is a budget to measure against — with no
+ * budget there is no proportion, and a full-width bar would be a lie. The
+ * amounts are written out underneath either way, because a bar says "about
+ * half" and an invoice needs the number.
+ */
+function BudgetBar({ summary }: { summary: Summary | null }) {
+  if (!summary) return null;
+  const { budget, invoiced, paid, expenses } = summary;
+  const pct = (amount: number) =>
+    budget && budget > 0 ? Math.min(100, Math.round((amount / budget) * 100)) : 0;
+  const overspent = budget !== null && budget > 0 && expenses > budget;
+
+  const figures: { label: string; value: number; tone?: string }[] = [
+    ...(budget !== null ? [{ label: "Budget", value: budget }] : []),
+    { label: "Invoiced", value: invoiced },
+    { label: "Paid", value: paid, tone: paid > 0 ? "text-paid" : undefined },
+    {
+      label: "Expenses",
+      value: expenses,
+      tone: overspent ? "text-due" : undefined,
+    },
+  ];
+
+  return (
+    <section
+      aria-labelledby="budget"
+      className="rounded-[14px] border border-rule bg-paper px-5 py-5 sm:px-[26px]"
+    >
+      <h2 id="budget" className="sr-only">
+        Budget
+      </h2>
+      <div className="flex flex-wrap gap-x-10 gap-y-4">
+        {figures.map((f) => (
+          <div key={f.label}>
+            <div className="text-sm text-ink-soft">{f.label}</div>
+            <div
+              className={`num font-display text-2xl font-bold sm:text-[28px] ${f.tone ?? ""}`}
+            >
+              {formatMoney(f.value)}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {budget !== null && budget > 0 && (
+        <div
+          className="mt-4 flex h-3 overflow-hidden rounded-md bg-ledger"
+          role="img"
+          aria-label={`${pct(invoiced)}% of the budget invoiced, ${pct(expenses)}% spent on expenses`}
+        >
+          <span className="bg-ink" style={{ width: `${pct(invoiced)}%` }} />
+          <span className="bg-due" style={{ width: `${pct(expenses)}%` }} />
+        </div>
+      )}
+
+      {/* The same thing in words, which is what you would say out loud. */}
+      <p className="mt-2.5 text-sm text-ink-soft">
+        {budget !== null ? (
+          <>
+            <span className="num">{formatMoney(invoiced)}</span> invoiced of{" "}
+            <span className="num">{formatMoney(budget)}</span>
+            {paid > 0 && (
+              <>
+                , <span className="num">{formatMoney(paid)}</span> paid
+              </>
+            )}
+            {expenses > 0 && (
+              <span className={overspent ? "text-due" : undefined}>
+                , <span className="num">{formatMoney(expenses)}</span> spent on
+                expenses{overspent ? " — over the budget" : ""}
+              </span>
+            )}
+          </>
+        ) : (
+          <>
+            <span className="num">{formatMoney(invoiced)}</span> invoiced,{" "}
+            <span className="num">{formatMoney(paid)}</span> paid,{" "}
+            <span className="num">{formatMoney(expenses)}</span> spent on
+            expenses. No budget set for this project.
+          </>
+        )}
+      </p>
+    </section>
+  );
+}
 
 /**
  * The one centred dialog left on this page: completing a project with tasks
@@ -80,7 +188,8 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
   const [project, setProject] = useState<Project | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [tab, setTab] = useState<"tasks" | "expenses">("tasks");
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
 
@@ -110,6 +219,12 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
   const [deletingExpenseId, setDeletingExpenseId] = useState<string | null>(null);
   const [confirmDeleteExpense, setConfirmDeleteExpense] = useState<Expense | null>(null);
 
+  // The checklist: what is being typed into the new-task box, and which
+  // tasks have a toggle in flight (so a double click cannot race itself).
+  const [draft, setDraft] = useState("");
+  const [addingTask, setAddingTask] = useState(false);
+  const [toggling, setToggling] = useState<Set<string>>(new Set());
+
   useEffect(() => {
     params.then(({ id }) => setId(id));
   }, [params]);
@@ -118,14 +233,20 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
   const reload = useCallback(async () => {
     if (!id) return;
     try {
-      const [p, t, e] = await Promise.all([
+      const [p, t, e, s, i] = await Promise.all([
         api.get<Project>(`/projects/${id}`),
         api.get<Task[]>(`/projects/${id}/tasks`),
         api.get<Expense[]>(`/projects/${id}/expenses`),
+        api.get<Summary>(`/projects/${id}/summary`),
+        api.get<{ data: Invoice[] }>("/invoices", {
+          params: { projectId: id, limit: 100 },
+        }),
       ]);
       setProject(p.data);
       setTasks(t.data);
       setExpenses(e.data);
+      setSummary(s.data);
+      setInvoices(i.data.data);
     } catch (err) {
       // A deleted project is not an error to toast over an empty page.
       if (isNotFound(err)) setMissing(true);
@@ -180,8 +301,76 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
     else saveStatus("completed");
   }
 
-  // Tasks
-  function openAddTask() { setEditingTask(null); setTaskForm({ title: "", description: "", status: "todo", dueDate: "" }); setShowTaskForm(true); }
+  /**
+   * The money figures, re-read after anything that moves them. Cheaper than
+   * reloading the page: one request, and the lists already know what
+   * changed.
+   */
+  const refreshSummary = useCallback(async () => {
+    if (!id) return;
+    try {
+      const res = await api.get<Summary>(`/projects/${id}/summary`);
+      setSummary(res.data);
+    } catch {
+      // The figures are a read-out, not the thing just saved: a failure
+      // here must not look like the save failed.
+    }
+  }, [id]);
+
+  /**
+   * Tick a task done, or back to to-do (roadmap 4.6).
+   *
+   * The row changes under the pointer and the request follows; if it fails
+   * the tick goes back where it was and the toast says why, which is the
+   * only honest way to show an optimistic update.
+   */
+  async function toggleTask(task: Task) {
+    if (!id || toggling.has(task.id)) return;
+    const next = task.status === "done" ? "todo" : "done";
+    setToggling((prev) => new Set(prev).add(task.id));
+    setTasks((prev) =>
+      prev.map((t) => (t.id === task.id ? { ...t, status: next } : t)),
+    );
+    try {
+      const res = await api.patch<Task>(`/projects/${id}/tasks/${task.id}`, {
+        status: next,
+      });
+      setTasks((prev) => prev.map((t) => (t.id === task.id ? res.data : t)));
+      refreshSummary();
+    } catch (err) {
+      setTasks((prev) =>
+        prev.map((t) => (t.id === task.id ? { ...t, status: task.status } : t)),
+      );
+      showApiError(err, "Failed to change the task");
+    } finally {
+      setToggling((prev) => {
+        const next = new Set(prev);
+        next.delete(task.id);
+        return next;
+      });
+    }
+  }
+
+  /** Add a task by typing a title and pressing Enter. */
+  async function addDraftTask() {
+    const title = draft.trim();
+    if (!id || !title || addingTask) return;
+    setAddingTask(true);
+    try {
+      const res = await api.post<Task>(`/projects/${id}/tasks`, { title });
+      setTasks((prev) => [...prev, res.data]);
+      setDraft("");
+      refreshSummary();
+    } catch (err) {
+      showApiError(err, "Failed to add the task");
+    } finally {
+      setAddingTask(false);
+    }
+  }
+
+  // Tasks. Adding one is the inline box above the list; the panel is for
+  // the fields that box has no room for, so it only ever opens on a task
+  // that already exists.
   function openEditTask(t: Task) { setEditingTask(t); setTaskForm({ title: t.title, description: t.description ?? "", status: t.status, dueDate: t.dueDate ? t.dueDate.slice(0, 10) : "" }); setShowTaskForm(true); }
 
   async function handleTaskSubmit(e: React.FormEvent) {
@@ -196,10 +385,11 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
         toast.success("Task updated");
       } else {
         const res = await api.post<Task>(`/projects/${id}/tasks`, stripEmpty(taskForm));
-        setTasks((prev) => [res.data, ...prev]);
+        setTasks((prev) => [...prev, res.data]);
         toast.success("Task added");
       }
       setShowTaskForm(false);
+      refreshSummary();
     } catch (err) { showApiError(err, "Failed to save task"); }
     finally { setSavingTask(false); }
   }
@@ -212,6 +402,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
       setTasks((prev) => prev.filter((t) => t.id !== task.id));
       setConfirmDeleteTask(null);
       toast.success("Task deleted");
+      refreshSummary();
     } catch (err) { showApiError(err, "Failed to delete task"); }
     finally { setDeletingTaskId(null); }
   }
@@ -242,6 +433,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
         toast.success("Expense added");
       }
       setShowExpenseForm(false);
+      refreshSummary();
     } catch (err) { showApiError(err, "Failed to save expense"); }
     finally { setSavingExpense(false); }
   }
@@ -254,11 +446,18 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
       setExpenses((prev) => prev.filter((ex) => ex.id !== expense.id));
       setConfirmDeleteExpense(null);
       toast.success("Expense deleted");
+      refreshSummary();
     } catch (err) { showApiError(err, "Failed to delete expense"); }
     finally { setDeletingExpenseId(null); }
   }
 
   const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
+  const doneCount = tasks.filter((t) => t.status === "done").length;
+  // What is left to do comes first; what is finished settles underneath.
+  const orderedTasks = [
+    ...tasks.filter((t) => t.status !== "done"),
+    ...tasks.filter((t) => t.status === "done"),
+  ];
 
   if (loading) return (
     <div className="flex items-center justify-center h-64">
@@ -272,39 +471,60 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
 
   return (
     <div className="space-y-6">
-      {/* Page header. The title sits at container width, not inside the
-          panel, so it starts where the logo does (4.4b). */}
-      <div>
-        <Link href="/projects" className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-soft transition-colors hover:text-ink">
-          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-          </svg>
-          Projects
-        </Link>
-        <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="font-display text-[28px] font-bold tracking-[-0.02em] sm:text-4xl">
-                {project.title}
-              </h1>
-              <span className={statusPill(project.status)}>
-                {statusLabel(project.status)}
-              </span>
-            </div>
-            {project.client && <p className="mt-1.5 text-ink-soft">{project.client.fullName}</p>}
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            {project.budget && (
-              <div className="shrink-0 pr-2 sm:text-right">
-                <p className="text-sm text-ink-soft">Budget</p>
-                <p className="num font-display text-2xl font-bold text-ink">{formatMoney(project.budget)}</p>
-              </div>
+      <PageHeader
+        title={project.title}
+        back={{ href: "/projects", label: "All projects" }}
+        subtitle={
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            {project.client && (
+              <Link
+                href={`/clients/${project.clientId}`}
+                className="font-semibold text-ink hover:underline"
+              >
+                {project.client.fullName}
+              </Link>
             )}
-            <button
-              type="button"
-              onClick={() => setEditingProject(true)}
-              className={SECONDARY_BUTTON}
-            >
+            {(project.startDate || project.endDate) && (
+              <span className="num">
+                {project.startDate && formatDate(project.startDate)}
+                {project.startDate && project.endDate && " – "}
+                {project.endDate && formatDate(project.endDate)}
+              </span>
+            )}
+            <span className={statusPill(project.status)}>
+              {statusLabel(project.status)}
+            </span>
+          </span>
+        }
+        actions={
+          <>
+            <div className="space-y-1.5">
+              <label htmlFor="project-status" className="sr-only">
+                Status
+              </label>
+              <select
+                id="project-status"
+                value={project.status}
+                disabled={savingStatus}
+                onChange={(e) => saveStatus(e.target.value)}
+                className="h-11 rounded-[9px] border border-rule bg-paper px-3 text-sm text-ink outline-none focus:border-ink disabled:opacity-60"
+              >
+                {PROJECT_STATUSES.map((value) => (
+                  <option key={value} value={value}>{statusLabel(value)}</option>
+                ))}
+              </select>
+            </div>
+            {project.status !== "completed" && (
+              <button
+                type="button"
+                onClick={requestComplete}
+                disabled={savingStatus}
+                className="inline-flex h-11 shrink-0 items-center rounded-[9px] bg-paid px-4 text-[15px] font-semibold text-paper transition-opacity hover:opacity-90 disabled:opacity-60"
+              >
+                {savingStatus ? "Saving…" : "Mark project as completed"}
+              </button>
+            )}
+            <button type="button" onClick={() => setEditingProject(true)} className={SECONDARY_BUTTON}>
               Edit
             </button>
             <button
@@ -314,184 +534,219 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
             >
               Delete
             </button>
+          </>
+        }
+      />
+
+      {project.description && (
+        <p className="max-w-[70ch] text-ink-soft">{project.description}</p>
+      )}
+
+      {/* What the project has cost and earned */}
+      <BudgetBar summary={summary} />
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:items-start">
+        {/* Tasks: a checklist, ticked in one click */}
+        {/* min-w-0: a grid item will not shrink below its min-content width
+            by default, and a task title is `nowrap` once truncated, so
+            without this the column grows past a phone's screen. */}
+        <section
+          aria-labelledby="tasks"
+          className="min-w-0 rounded-[14px] border border-rule bg-paper px-5 py-5 sm:px-[26px]"
+        >
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="tasks" className="font-display text-[21px] font-semibold">
+              Tasks
+            </h2>
+            <span className="num text-sm text-ink-soft">
+              {doneCount} of {tasks.length} done
+            </span>
           </div>
-        </div>
-      </div>
 
-      {/* What you can do to the project, and what it says about itself */}
-      <div className="bg-paper border border-rule rounded-xl shadow-sm px-6 py-5">
-        {project.description && <p className="text-ink-soft">{project.description}</p>}
-
-        {/* Status: change it here instead of going back to the Edit form. */}
-        <div className={`flex flex-wrap items-end gap-3 ${project.description ? "mt-4 border-t border-rule pt-4" : ""}`}>
-          <div className="space-y-1.5">
-            <label htmlFor="project-status" className="block text-[13px] font-medium text-ink-soft">
-              Status
-            </label>
-            <select
-              id="project-status"
-              value={project.status}
-              disabled={savingStatus}
-              onChange={(e) => saveStatus(e.target.value)}
-              className="h-11 rounded-[9px] border border-rule bg-paper px-3 text-sm text-ink outline-none focus:border-ink disabled:opacity-60"
+          <form
+            className="mt-3.5 flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              addDraftTask();
+            }}
+          >
+            <input
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              aria-label="New task"
+              placeholder="Add a task and press Enter"
+              className="h-[46px] min-w-0 flex-1 rounded-[9px] border border-rule bg-paper px-3.5 text-[15px] outline-none placeholder:text-ink-soft focus:border-ink"
+            />
+            <button
+              type="submit"
+              disabled={addingTask || !draft.trim()}
+              className="inline-flex h-[46px] shrink-0 items-center rounded-[9px] bg-ink px-4 text-[15px] font-semibold text-paper hover:bg-ink/90 disabled:opacity-40"
             >
-              {PROJECT_STATUSES.map((value) => (
-                <option key={value} value={value}>{statusLabel(value)}</option>
-              ))}
-            </select>
-          </div>
+              Add task
+            </button>
+          </form>
 
-          {project.status !== "completed" && (
+          {tasks.length === 0 ? (
+            <p className="mt-4 text-ink-soft">No tasks yet. Add the first one above.</p>
+          ) : (
+            <ul className="mt-2">
+              {orderedTasks.map((t) => {
+                const done = t.status === "done";
+                return (
+                  <li
+                    key={t.id}
+                    className="flex items-center gap-3.5 border-b border-ledger py-3 last:border-0"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={done}
+                      disabled={toggling.has(t.id)}
+                      onChange={() => toggleTask(t)}
+                      aria-label={t.title}
+                      className="h-[22px] w-[22px] shrink-0 accent-paid"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={`block truncate text-base ${done ? "text-ink-soft line-through" : "text-ink"}`}
+                      >
+                        {t.title}
+                      </span>
+                      {t.description && (
+                        <span className="block truncate text-[13px] text-ink-soft">
+                          {t.description}
+                        </span>
+                      )}
+                    </span>
+                    {t.dueDate && (
+                      <span className="num hidden shrink-0 text-[13px] text-ink-soft sm:block">
+                        {formatDate(t.dueDate)}
+                      </span>
+                    )}
+                    <span className="flex shrink-0 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditTask(t)}
+                        className="rounded-md px-2.5 py-1 text-xs text-ink-soft transition-colors hover:bg-ledger hover:text-ink"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteTask(t)}
+                        disabled={deletingTaskId === t.id}
+                        className="rounded-md px-2.5 py-1 text-xs text-ink-soft transition-colors hover:bg-due-soft hover:text-due disabled:opacity-50"
+                      >
+                        Delete
+                      </button>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <div className="flex min-w-0 flex-col gap-6">
+          {/* Expenses */}
+          <section
+            aria-labelledby="expenses"
+            className="rounded-[14px] border border-rule bg-paper px-5 py-5 sm:px-[26px]"
+          >
+            <h2 id="expenses" className="font-display text-[21px] font-semibold">
+              Expenses
+            </h2>
+            <div className="mt-2.5">
+              {expenses.length === 0 ? (
+                <p className="py-2 text-ink-soft">Nothing spent on this project yet.</p>
+              ) : (
+                expenses.map((ex) => (
+                  <div
+                    key={ex.id}
+                    className="flex items-center justify-between gap-3 border-b border-ledger py-2.5"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold">{ex.description}</span>
+                      <span className="num block text-[13px] text-ink-soft">
+                        {formatDate(ex.date)}
+                        {ex.category && ` · ${ex.category}`}
+                      </span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1">
+                      <span className="num">{formatMoney(ex.amount)}</span>
+                      <button
+                        type="button"
+                        onClick={() => openEditExpense(ex)}
+                        className="rounded-md px-2 py-1 text-xs text-ink-soft transition-colors hover:bg-ledger hover:text-ink"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteExpense(ex)}
+                        disabled={deletingExpenseId === ex.id}
+                        className="rounded-md px-2 py-1 text-xs text-ink-soft transition-colors hover:bg-due-soft hover:text-due disabled:opacity-50"
+                      >
+                        Delete
+                      </button>
+                    </span>
+                  </div>
+                ))
+              )}
+              <div className="flex justify-between pt-3 font-bold">
+                <span>Total</span>
+                <span className="num">{formatMoney(totalExpenses)}</span>
+              </div>
+            </div>
             <button
               type="button"
-              onClick={requestComplete}
-              disabled={savingStatus}
-              className="h-11 rounded-[9px] bg-paid px-4 text-sm font-semibold text-paper transition-opacity hover:opacity-90 disabled:opacity-60"
+              onClick={openAddExpense}
+              className="mt-3.5 h-11 w-full rounded-[9px] border border-dashed border-ink-soft/60 text-[15px] font-semibold text-ink hover:bg-ledger"
             >
-              {savingStatus ? "Saving…" : "Mark project as completed"}
+              Log expense
             </button>
-          )}
+          </section>
 
-          {openTasks > 0 && (
-            <p className="text-xs text-ink-soft">
-              {openTasks} {openTasks === 1 ? "task is" : "tasks are"} still open
-            </p>
-          )}
-        </div>
-        {(project.startDate || project.endDate) && (
-          <div className="flex flex-wrap gap-x-6 gap-y-1 mt-4 pt-4 border-t border-rule text-xs text-ink-soft">
-            {project.startDate && <span>Start: <span className="text-ink-soft">{formatDate(project.startDate)}</span></span>}
-            {project.endDate && <span>End: <span className="text-ink-soft">{formatDate(project.endDate)}</span></span>}
-          </div>
-        )}
-      </div>
-
-      {/* Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex max-w-full gap-1 overflow-x-auto bg-ledger p-1 rounded-lg w-fit">
-          {(["tasks", "expenses"] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`px-4 py-1.5 text-xs font-medium rounded-md transition-colors ${tab === t ? "bg-paper text-ink shadow-sm" : "text-ink-soft hover:text-ink"}`}
-            >
-              {t === "tasks" ? `Tasks (${tasks.length})` : `Expenses (${expenses.length})`}
-            </button>
-          ))}
-        </div>
-        <button
-          onClick={tab === "tasks" ? openAddTask : openAddExpense}
-          className="flex items-center gap-2 bg-ink hover:bg-ink/90 text-paper text-sm font-medium px-4 py-2 rounded-lg transition-colors"
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-          </svg>
-          Add {tab === "tasks" ? "Task" : "Expense"}
-        </button>
-      </div>
-
-      {/* Tasks tab */}
-      {tab === "tasks" && (
-        <div className="bg-paper border border-rule rounded-xl shadow-sm overflow-hidden">
-          {tasks.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-40">
-              <p className="text-sm text-ink-soft">No tasks yet</p>
-              <button onClick={openAddTask} className="mt-2 text-sm text-ink hover:underline">Add first task</button>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-            <table className="w-full min-w-[34rem] text-sm">
-              <thead>
-                <tr className="border-b border-rule bg-ledger/60">
-                  <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Task</th>
-                  <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Status</th>
-                  <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Due</th>
-                  <th className="px-5 py-3" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-rule">
-                {tasks.map((t) => (
-                  <tr key={t.id} className="hover:bg-ledger/60 transition-colors">
-                    <td className="px-5 py-3.5">
-                      <p className="font-medium text-ink">{t.title}</p>
-                      {t.description && <p className="text-xs text-ink-soft mt-0.5 truncate max-w-64">{t.description}</p>}
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <span className={statusPill(t.status)}>
-                        {statusLabel(t.status)}
+          {/* The project's invoices */}
+          <section
+            aria-labelledby="invoices"
+            className="rounded-[14px] border border-rule bg-paper px-5 py-5 sm:px-[26px]"
+          >
+            <h2 id="invoices" className="font-display text-[21px] font-semibold">
+              Invoices
+            </h2>
+            <div className="mt-2.5">
+              {invoices.length === 0 ? (
+                <p className="py-2 text-ink-soft">Nothing invoiced for this project yet.</p>
+              ) : (
+                invoices.map((inv) => (
+                  <Link
+                    key={inv.id}
+                    href={`/invoices/${inv.id}`}
+                    className="flex items-center justify-between gap-3 border-b border-ledger py-2.5 hover:bg-ledger/50"
+                  >
+                    <span className="min-w-0">
+                      <span className="num block font-semibold">{inv.invoiceNumber}</span>
+                      <span className="num block text-[13px] text-ink-soft">
+                        Due {formatDate(inv.dueDate)}
                       </span>
-                    </td>
-                    <td className="px-5 py-3.5 text-ink-soft text-xs">
-                      {formatDate(t.dueDate)}
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center justify-end gap-2">
-                        <button onClick={() => openEditTask(t)} className="text-xs text-ink-soft hover:text-ink px-2.5 py-1 rounded-md hover:bg-ledger transition-colors">Edit</button>
-                        <button onClick={() => setConfirmDeleteTask(t)} disabled={deletingTaskId === t.id} className="text-xs text-ink-soft hover:text-due px-2.5 py-1 rounded-md hover:bg-due-soft transition-colors disabled:opacity-50">
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2.5">
+                      <span className="num">{formatMoney(inv.totalAmount)}</span>
+                      <span className={statusPill(inv.status)}>{statusLabel(inv.status)}</span>
+                    </span>
+                  </Link>
+                ))
+              )}
             </div>
-          )}
+            <Link
+              href={`/invoices?client=${project.clientId}&project=${project.id}`}
+              className={`mt-3.5 w-full justify-center ${PRIMARY_BUTTON}`}
+            >
+              Create invoice from this project
+            </Link>
+          </section>
         </div>
-      )}
-
-      {/* Expenses tab */}
-      {tab === "expenses" && (
-        <div className="space-y-3">
-          {totalExpenses > 0 && (
-            <div className="bg-ledger border border-rule rounded-lg px-4 py-3 flex items-center justify-between">
-              <span className="text-sm text-ink-soft">Total expenses</span>
-              <span className="text-sm font-semibold text-ink">{formatMoney(totalExpenses)}</span>
-            </div>
-          )}
-          <div className="bg-paper border border-rule rounded-xl shadow-sm overflow-hidden">
-            {expenses.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-40">
-                <p className="text-sm text-ink-soft">No expenses yet</p>
-                <button onClick={openAddExpense} className="mt-2 text-sm text-ink hover:underline">Log first expense</button>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-              <table className="w-full min-w-[34rem] text-sm">
-                <thead>
-                  <tr className="border-b border-rule bg-ledger/60">
-                    <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Description</th>
-                    <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Category</th>
-                    <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Date</th>
-                    <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Amount</th>
-                    <th className="px-5 py-3" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-rule">
-                  {expenses.map((ex) => (
-                    <tr key={ex.id} className="hover:bg-ledger/60 transition-colors">
-                      <td className="px-5 py-3.5 font-medium text-ink">{ex.description}</td>
-                      <td className="px-5 py-3.5 text-ink-soft">{ex.category ?? "—"}</td>
-                      <td className="px-5 py-3.5 text-ink-soft text-xs">{formatDate(ex.date)}</td>
-                      <td className="px-5 py-3.5 font-medium text-ink">{formatMoney(ex.amount)}</td>
-                      <td className="px-5 py-3.5">
-                        <div className="flex items-center justify-end gap-2">
-                          <button onClick={() => openEditExpense(ex)} className="text-xs text-ink-soft hover:text-ink px-2.5 py-1 rounded-md hover:bg-ledger transition-colors">Edit</button>
-                          <button onClick={() => setConfirmDeleteExpense(ex)} disabled={deletingExpenseId === ex.id} className="text-xs text-ink-soft hover:text-due px-2.5 py-1 rounded-md hover:bg-due-soft transition-colors disabled:opacity-50">
-                            Delete
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      </div>
 
       {/* Completing with unfinished tasks */}
       {confirmComplete && (

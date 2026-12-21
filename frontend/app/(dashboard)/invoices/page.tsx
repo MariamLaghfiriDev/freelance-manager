@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { Suspense, useEffect, useId, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
@@ -59,7 +60,25 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
   );
 }
 
+/**
+ * `/invoices?client=<id>&project=<id>` opens the form with both already
+ * chosen, which is what "Create invoice from this project" links to
+ * (roadmap 4.6). Reading the query string needs a Suspense boundary around
+ * the hook, so the page proper is one component down. Step 4.7 replaces
+ * this form with a page of its own.
+ */
 export default function InvoicesPage() {
+  return (
+    <Suspense fallback={null}>
+      <InvoicesList />
+    </Suspense>
+  );
+}
+
+function InvoicesList() {
+  const params = useSearchParams();
+  const fromClient = params.get("client");
+  const fromProject = params.get("project");
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -104,6 +123,26 @@ export default function InvoicesPage() {
   }
 
   useEffect(() => { load(); }, []);
+
+  // Arriving from a project: open the form with that client and project
+  // already chosen. Runs once — both ids come from the URL the page was
+  // opened with.
+  const preselected = useRef(false);
+  useEffect(() => {
+    if (!fromClient || preselected.current) return;
+    preselected.current = true;
+    setEditing(null);
+    setForm({
+      clientId: fromClient,
+      projectId: fromProject ?? "",
+      dueDate: "",
+      status: "draft",
+      notes: "",
+    });
+    setItems([{ ...EMPTY_ITEM }]);
+    setItemsError("");
+    setShowForm(true);
+  }, [fromClient, fromProject]);
 
   function changeFilter(status: string) {
     setFilter(status);

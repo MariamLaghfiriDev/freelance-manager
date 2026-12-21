@@ -37,6 +37,11 @@ export class InvoiceListQueryDto extends PaginationDto {
   @IsOptional()
   @IsUUID()
   clientId?: string;
+
+  /** One project's invoices, for the project page (roadmap 4.6). */
+  @IsOptional()
+  @IsUUID()
+  projectId?: string;
 }
 
 /**

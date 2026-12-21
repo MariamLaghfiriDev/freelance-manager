@@ -40,6 +40,12 @@ export class ProjectsController {
     return this.projectsService.findOne(user.id, id);
   }
 
+  /** The budget bar's numbers (roadmap 4.6). */
+  @Get(':id/summary')
+  summary(@GetUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
+    return this.projectsService.summary(user.id, id);
+  }
+
   @Patch(':id')
   update(
     @GetUser() user: User,

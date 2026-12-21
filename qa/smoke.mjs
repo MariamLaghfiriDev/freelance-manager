@@ -273,6 +273,57 @@ check('a malformed clientId -> 400, not 500', r.status === 400, r);
 r = await call('GET', '/projects', null, tokB);
 check("B's own tab counts do not include A's projects", (r.data?.statusCounts?.all ?? 0) < 2, r.data?.statusCounts);
 
+// --- Project summary and the projectId invoice filter (4.6)
+r = await call('POST', '/clients', { fullName: 'Summary Client' }, tokA);
+const clientSum = r.data?.id;
+r = await call('POST', '/projects', { title: 'Summary Project', clientId: clientSum, budget: 10000 }, tokA);
+const projSum = r.data?.id;
+check('create a project with a budget', r.status === 201, r);
+await call('POST', `/projects/${projSum}/tasks`, { title: 'Open one' }, tokA);
+await call('POST', `/projects/${projSum}/tasks`, { title: 'Open two', status: 'in_progress' }, tokA);
+r = await call('POST', `/projects/${projSum}/tasks`, { title: 'Finished', status: 'done' }, tokA);
+check('three tasks, one done', r.status === 201, r);
+await call('POST', `/projects/${projSum}/expenses`, { description: 'Hosting', amount: 120.25, date: '2026-12-02' }, tokA);
+r = await call('POST', `/projects/${projSum}/expenses`, { description: 'Fonts', amount: 80, date: '2026-12-03' }, tokA);
+check('two expenses', r.status === 201, r);
+
+const line = (unitPrice) => [{ description: 'Work', quantity: 1, unitPrice }];
+await call('POST', '/invoices', { clientId: clientSum, projectId: projSum, dueDate: due, status: 'sent', items: line(4000) }, tokA);
+await call('POST', '/invoices', { clientId: clientSum, projectId: projSum, dueDate: due, status: 'paid', items: line(1500) }, tokA);
+r = await call('POST', '/invoices', { clientId: clientSum, projectId: projSum, dueDate: due, items: line(999) }, tokA);   // draft
+check('sent, paid and draft invoices on the project', r.status === 201, r);
+
+r = await call('GET', `/projects/${projSum}/summary`, null, tokA);
+check('GET /projects/:id/summary', r.status === 200, r);
+check('summary budget', r.data?.budget === 10000, r.data);
+check('summary invoiced counts sent + paid but not the draft (5500)', r.data?.invoiced === 5500, r.data);
+check('summary paid counts only paid invoices (1500)', r.data?.paid === 1500, r.data);
+check('summary expenses totals them (200.25)', r.data?.expenses === 200.25, r.data);
+check('summary splits tasks into open and done', r.data?.openTasks === 2 && r.data?.doneTasks === 1, r.data);
+check('summary numbers are numbers, not text', ['invoiced', 'paid', 'expenses'].every((k) => typeof r.data?.[k] === 'number'), r.data);
+
+r = await call('POST', '/projects', { title: 'No budget', clientId: clientSum }, tokA);
+const projBare = r.data?.id;
+r = await call('GET', `/projects/${projBare}/summary`, null, tokA);
+check('a project with no budget reports null, not 0', r.data?.budget === null, r.data);
+check('an untouched project is all zeros', r.data?.invoiced === 0 && r.data?.paid === 0 && r.data?.expenses === 0 && r.data?.openTasks === 0, r.data);
+
+r = await call('GET', `/projects/${projSum}/summary`, null, tokB);
+check("another user's project summary -> 404", r.status === 404, r);
+r = await call('GET', '/projects/not-a-uuid/summary', null, tokA);
+check('a malformed id on /summary -> 400, not 500', r.status === 400, r);
+r = await call('GET', `/projects/${projB}/summary`, null, tokA);
+check("A cannot read B's project summary", r.status === 404, r);
+
+// The invoices list takes a projectId filter, checked the same way.
+r = await call('GET', `/invoices?projectId=${projSum}`, null, tokA);
+check('filter invoices by projectId', r.status === 200 && rows(r.data).length === 3, rows(r.data).length);
+check('every row belongs to that project', rows(r.data).every((i) => i.projectId === projSum), rows(r.data).map((i) => i.projectId));
+r = await call('GET', `/invoices?projectId=${projB}`, null, tokA);
+check("another user's projectId on /invoices -> 404", r.status === 404, r);
+r = await call('GET', `/invoices?projectId=${projSum}&status=paid`, null, tokA);
+check('projectId and status filter together', rows(r.data).length === 1 && rows(r.data)[0].status === 'paid', rows(r.data));
+
 // --- Clients list: search, project count and "still owed" (4.4)
 const searchCompany = `Atlas Industries ${stamp}`;
 r = await call('POST', '/clients', { fullName: 'Salma Bennani', company: searchCompany, email: `salma${stamp}@atlas.ma` }, tokA);
@@ -377,6 +428,7 @@ r = await call('DELETE', `/clients/${clientA}`, null, tokA);
 check('delete client -> 204', r.status === 204, r);
 await call('DELETE', `/clients/${clientS}`, null, tokA);
 await call('DELETE', `/clients/${clientT}`, null, tokA);
+await call('DELETE', `/clients/${clientSum}`, null, tokA);
 
 const failed = results.filter((x) => !x.pass);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

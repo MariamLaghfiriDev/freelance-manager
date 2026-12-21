@@ -3,6 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Project } from './project.entity';
 import { Task, TaskStatus } from '../tasks/task.entity';
+import { Expense } from '../expenses/expense.entity';
+import { Invoice, InvoiceStatus } from '../invoices/invoice.entity';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { ClientsService } from '../clients/clients.service';
@@ -18,6 +20,12 @@ import {
   type StatusCounts,
   type TaskCountRow,
 } from './project-rows';
+import {
+  buildSummary,
+  type ProjectSummary,
+  type SumRow,
+  type TaskStatusRow,
+} from './project-summary';
 
 /** The list answers with the tab counts alongside the page of rows. */
 export interface ProjectListResult extends PaginatedResult<ProjectListRow> {
@@ -31,6 +39,10 @@ export class ProjectsService {
     private projectsRepository: Repository<Project>,
     @InjectRepository(Task)
     private tasksRepository: Repository<Task>,
+    @InjectRepository(Expense)
+    private expensesRepository: Repository<Expense>,
+    @InjectRepository(Invoice)
+    private invoicesRepository: Repository<Invoice>,
     private clientsService: ClientsService,
   ) {}
 
@@ -119,6 +131,55 @@ export class ProjectsService {
       .where('project.userId = :userId', { userId });
     if (clientId) qb.andWhere('project.clientId = :clientId', { clientId });
     return qb.groupBy('project.status').getRawMany<StatusCountRow>();
+  }
+
+  /**
+   * What the project has cost and earned, for the budget bar (roadmap 4.6).
+   *
+   * `findOne` runs first, so another user's project is a 404 before any sum
+   * is taken. "Invoiced" is everything billed — sent, overdue and paid — but
+   * not drafts, which are not bills yet.
+   */
+  async summary(userId: string, id: string): Promise<ProjectSummary> {
+    const project = await this.findOne(userId, id);
+
+    const invoiceSum = (statuses: InvoiceStatus[]) =>
+      this.invoicesRepository
+        .createQueryBuilder('invoice')
+        .select('SUM(invoice.totalAmount)', 'total')
+        .where('invoice.userId = :userId', { userId })
+        .andWhere('invoice.projectId = :id', { id })
+        .andWhere('invoice.status IN (:...statuses)', { statuses })
+        .getRawOne<{ total: string | null }>();
+
+    const [invoiced, paid, expenses, tasks] = await Promise.all([
+      invoiceSum([
+        InvoiceStatus.SENT,
+        InvoiceStatus.OVERDUE,
+        InvoiceStatus.PAID,
+      ]),
+      invoiceSum([InvoiceStatus.PAID]),
+      this.expensesRepository
+        .createQueryBuilder('expense')
+        .select('SUM(expense.amount)', 'total')
+        .where('expense.projectId = :id', { id })
+        .getRawOne<{ total: string | null }>(),
+      this.tasksRepository
+        .createQueryBuilder('task')
+        .select('task.status', 'status')
+        .addSelect('COUNT(*)', 'count')
+        .where('task.projectId = :id', { id })
+        .groupBy('task.status')
+        .getRawMany<TaskStatusRow>(),
+    ]);
+
+    return buildSummary(
+      project.budget,
+      invoiced as SumRow,
+      paid as SumRow,
+      expenses as SumRow,
+      tasks,
+    );
   }
 
   async findOne(userId: string, id: string): Promise<Project> {

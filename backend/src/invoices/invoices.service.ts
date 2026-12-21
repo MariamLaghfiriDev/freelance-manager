@@ -126,22 +126,26 @@ export class InvoicesService {
   /**
    * One page of invoices, optionally for a single client (roadmap 4.5).
    *
-   * The client is checked before anything is read: `clientsService.findOne`
-   * answers 404 for another user's client, so their id can never select
-   * rows here.
+   * The client and the project are checked before anything is read: each
+   * service answers 404 for another user's record, so their id can never
+   * select rows here.
    */
   async findAll(
     userId: string,
     query: InvoiceListQueryDto,
   ): Promise<PaginatedResult<Invoice>> {
-    const { page = 1, limit = 20, status, clientId } = query;
+    const { page = 1, limit = 20, status, clientId, projectId } = query;
+    // Both are checked before anything is read: each answers 404 for another
+    // user's record, so their id can never select rows here.
     if (clientId) await this.clientsService.findOne(userId, clientId);
+    if (projectId) await this.projectsService.findOne(userId, projectId);
     await this.refreshOverdue(userId);
     const [data, total] = await this.invoicesRepository.findAndCount({
       where: {
         userId,
         ...(status ? { status } : {}),
         ...(clientId ? { clientId } : {}),
+        ...(projectId ? { projectId } : {}),
       },
       relations: ['client', 'project', 'items'],
       order: { createdAt: 'DESC' },

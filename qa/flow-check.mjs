@@ -270,6 +270,16 @@ async function addClient(page, fields) {
 }
 
 /**
+ * The "Log expense" button on the project page.
+ *
+ * The panel's submit carries the same name, deliberately — the button you
+ * press and the thing it does should read the same — so the trigger is the
+ * one that comes first.
+ */
+const logExpenseButton = (p) =>
+  p.getByRole("button", { name: /^Log expense$/ }).first();
+
+/**
  * The "New project" button in the page header.
  *
  * The empty state offers one too, by the same name and deliberately so, and
@@ -441,20 +451,24 @@ await dismissToasts(page);
 await step(page, "open the project page", async () => {
   await page.getByText(projectTitle).first().click();
   await page.waitForURL(/\/projects\/[0-9a-f-]{36}/, { timeout: 15000 });
-  await page.waitForSelector("text=Tasks (", { timeout: 10000 });
+  await page.getByRole("heading", { name: "Tasks", exact: true }).waitFor({ timeout: 10000 });
   projectPath = new URL(page.url()).pathname;
   return `url: ${projectPath}`;
 });
 await dismissToasts(page);
 
 await step(page, "add a task (no projectId in the body)", async () => {
-  await page.getByRole("button", { name: /^Add Task$/ }).click();
-  await page.getByPlaceholder("Task name").fill("Design the homepage");
+  // The inline box has no toast on purpose: the row appearing is the
+  // feedback, and one toast per task would bury the screen when adding
+  // several in a row.
+  const box = page.getByLabel("New task", { exact: true });
+  await box.fill("Design the homepage");
   await page.getByRole("button", { name: /^Add task$/ }).click();
-  const msg = await toast(page);
-  if (!/added/i.test(msg)) throw new Error(`unexpected toast: "${msg || "(none)"}"`);
-  await page.waitForSelector("text=Design the homepage", { timeout: 10000 });
-  return `toast: "${msg}"`;
+  await page.getByText("Design the homepage", { exact: true }).waitFor({ timeout: 10000 });
+  if ((await box.inputValue()) !== "") throw new Error("the box kept the text");
+  const noise = await page.locator('[role="status"]').count();
+  if (noise) throw new Error(`the inline add toasted: "${await toast(page)}"`);
+  return "row appears, box clears, no toast";
 });
 await dismissToasts(page);
 
@@ -463,33 +477,53 @@ await step(page, "create 20 tasks in a row", async () => {
   // the 9th task with "Failed to save task"; the limit is now 120/min.
   const started = Date.now();
   for (let i = 1; i <= 20; i += 1) {
-    await page.getByRole("button", { name: /^Add Task$/ }).click();
-    await page.getByPlaceholder("Task name").fill(`Bulk task ${i}`);
-    await page.getByRole("button", { name: /^Add task$/ }).click();
-    const msg = await toast(page);
-    if (!/added/i.test(msg)) {
+    const box = page.getByLabel("New task", { exact: true });
+    await box.fill(`Bulk task ${i}`);
+    await box.press("Enter");
+    // The box empties when the task lands, which is the signal that it did.
+    await box.waitFor({ state: "visible" });
+    try {
+      await page.waitForFunction(
+        () => {
+          const el = document.querySelector('input[aria-label="New task"]');
+          return el instanceof HTMLInputElement && el.value === "";
+        },
+        undefined,
+        { timeout: 10000 },
+      );
+    } catch {
+      const msg = await toast(page);
       throw new Error(`task ${i} of 20 failed: "${msg || "(none)"}"`);
     }
     await dismissToasts(page);
   }
   // 20 here plus the one from the previous step.
-  await page.waitForSelector("text=Tasks (21)", { timeout: 10000 });
+  await page.getByText("21 of 21 done", { exact: true }).or(
+    page.getByText(/\b\d+ of 21 done\b/),
+  ).first().waitFor({ timeout: 10000 });
   return `20 tasks in ${Math.round((Date.now() - started) / 1000)}s, all added, no 429`;
 });
 await dismissToasts(page);
 
 await step(page, "add an expense of 25.5 and check it reads 25.50 MAD", async () => {
-  await page.getByRole("button", { name: /Expenses \(/ }).click();
-  await page.getByRole("button", { name: /^Add Expense$/ }).click();
-  await page.getByPlaceholder("Software license").fill("Hosting");
-  await page.getByLabel("Amount (MAD) *", { exact: true }).fill("25.5");
-  await page.locator('input[type="date"]').fill("2026-12-01");
-  await page.getByRole("button", { name: /^Log expense$/ }).click();
+  await logExpenseButton(page).click();
+  const panel = page.getByRole("dialog").first();
+  await panel.waitFor({ state: "visible", timeout: 10000 });
+  await panel.getByLabel("Description *", { exact: true }).fill("Hosting");
+  await panel.getByLabel("Amount (MAD) *", { exact: true }).fill("25.5");
+  await panel.getByLabel("Date *", { exact: true }).fill("2026-12-01");
+  await panel.getByRole("button", { name: /^Log expense$/ }).click();
   const msg = await toast(page);
   if (!/added/i.test(msg)) throw new Error(`unexpected toast: "${msg || "(none)"}"`);
   await dismissToasts(page);
-  const shown = await page.locator("table").innerText();
-  if (!shown.includes("25.50 MAD")) throw new Error(`expected "25.50 MAD" in the table, got: ${shown.replace(/\s+/g, " ").slice(0, 160)}`);
+  // Since 4.6 the expenses are a list in their own section, not a table.
+  const shown = await page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Expenses", exact: true }) })
+    .innerText();
+  if (!shown.includes("25.50 MAD")) {
+    throw new Error(`expected "25.50 MAD" in the expenses, got: ${shown.replace(/\s+/g, " ").slice(0, 160)}`);
+  }
   return `toast: "${msg}" — displays 25.50 MAD`;
 });
 await dismissToasts(page);
@@ -690,7 +724,8 @@ await step(page, "deleting asks first: Cancel keeps the item, Delete removes it"
   // --- a task, on the run's own project
   await openPage(page, `${WEB}${projectPath}`);
   await dismissToasts(page);
-  const taskRow = () => page.locator("tr", { hasText: "Design the homepage" }).first();
+  // Since 4.6 a task is a checklist <li>, not a table row.
+  const taskRow = () => page.locator("li", { hasText: "Design the homepage" }).first();
 
   await taskRow().getByRole("button", { name: /^Delete$/ }).click();
   let dialog = await confirmDialog(page);
@@ -715,7 +750,7 @@ await step(page, "deleting asks first: Cancel keeps the item, Delete removes it"
   if (!(await taskRow().count())) throw new Error("Cancel deleted the task anyway");
   if ((await toast(page)) !== "") throw new Error("Cancel showed a toast");
   await dismissToasts(page);
-  await page.waitForSelector("text=Tasks (21)", { timeout: 5000 });
+  await page.getByText(/\b\d+ of 21 done\b/).waitFor({ timeout: 5000 });
 
   // Delete: toast, and the row goes.
   await taskRow().getByRole("button", { name: /^Delete$/ }).click();
@@ -724,7 +759,7 @@ await step(page, "deleting asks first: Cancel keeps the item, Delete removes it"
   const taskMsg = await toast(page);
   if (!/task deleted/i.test(taskMsg)) throw new Error(`deleting the task said: "${taskMsg || "(none)"}"`);
   await dismissToasts(page);
-  await page.waitForSelector("text=Tasks (20)", { timeout: 5000 });
+  await page.getByText(/\b\d+ of 20 done\b/).waitFor({ timeout: 5000 });
   if (await taskRow().count()) throw new Error("the task row survived the delete");
 
   // --- a client of its own, so the run's data stays intact. Since 4.4 the
@@ -883,13 +918,18 @@ await step(page, "every form control has a label linked to it", async () => {
   if (statusName !== "Status") {
     throw new Error(`the project status select is labelled "${statusName}"`);
   }
-  await page.getByRole("button", { name: /^Add Task$/ }).click();
+  // Since 4.6 a task is added from the inline box, and the panel is where
+  // its other fields live — so it opens from a row's Edit.
+  await page
+    .locator("li", { has: page.locator('input[type="checkbox"]') })
+    .first()
+    .getByRole("button", { name: /^Edit$/ })
+    .click();
   controls = await checkLabels(page, "task form");
   summary.push(`task ${controls.length}`);
   await page.getByRole("button", { name: /^Cancel$/ }).click();
 
-  await page.getByRole("button", { name: /Expenses \(/ }).click();
-  await page.getByRole("button", { name: /^Add Expense$/ }).click();
+  await logExpenseButton(page).click();
   controls = await checkLabels(page, "expense form");
   if (!controls.filter((c) => c.required).length) {
     throw new Error("nothing in the expense form is marked required");
@@ -1233,8 +1273,8 @@ await step(page, "every date reads the same way", async () => {
   const seen = [];
   for (const [name, url, reveal] of [
     // The run's project has no start or end date; its dated row is the
-    // expense, which lives behind the Expenses tab.
-    ["project expenses", `${WEB}${projectPath}`, /Expenses \(/],
+    // expense, which is on the project page with everything else.
+    ["project expenses", `${WEB}${projectPath}`, null],
     ["invoices", `${WEB}/invoices`, null],
     ["invoice", `${WEB}${invoicePath}`, null],
     ["print view", `${WEB}${invoicePath}/print`, null],
@@ -1312,8 +1352,7 @@ await step(page, "money inputs start empty with a 0.00 placeholder", async () =>
 
   await openPage(page, `${WEB}${projectPath}`);
   await dismissToasts(page);
-  await page.getByRole("button", { name: /Expenses \(/ }).click();
-  await page.getByRole("button", { name: /^Add Expense$/ }).click();
+  await logExpenseButton(page).click();
   const amount = page.getByLabel("Amount (MAD) *", { exact: true });
   await amount.waitFor({ state: "visible", timeout: 10000 });
   if ((await amount.inputValue()) !== "") {
@@ -1370,14 +1409,179 @@ await step(page, "the project, task and expense forms are side panels", async ()
 
   await openPage(page, `${WEB}${projectPath}`);
   await dismissToasts(page);
-  await page.getByRole("button", { name: /^Add Task$/ }).click();
+  await page
+    .locator("li", { has: page.locator('input[type="checkbox"]') })
+    .first()
+    .getByRole("button", { name: /^Edit$/ })
+    .click();
   await panelShape("task");
 
-  await page.getByRole("button", { name: /Expenses \(/ }).click();
-  await page.getByRole("button", { name: /^Add Expense$/ }).click();
+  await logExpenseButton(page).click();
   await panelShape("expense");
 
   return `${opened.join(", ")} — all full-height panels against the right edge, Escape closes each`;
+});
+await dismissToasts(page);
+
+// ---------------------------------------------------------------- 4.6
+// The project page: a checklist that ticks in one click, a task added by
+// pressing Enter, expenses that total, and a budget bar whose numbers are
+// the summary endpoint's numbers.
+
+await step(page, "project page: checklist, expenses total and budget bar", async () => {
+  await openPage(page, `${WEB}${projectPath}`);
+  await dismissToasts(page);
+  await hideDevOverlay(page);
+
+  const counter = page.getByText(/\b\d+ of \d+ done\b/).first();
+  const readCount = async () => {
+    const m = (await counter.innerText()).match(/(\d+) of (\d+) done/);
+    if (!m) throw new Error("no task counter on the page");
+    return { done: Number(m[1]), total: Number(m[2]) };
+  };
+
+  // 1. Ticking a task marks it done, and the count follows.
+  const before = await readCount();
+  const firstOpen = page
+    .locator("li", { has: page.locator('input[type="checkbox"]:not(:checked)') })
+    .first();
+  await firstOpen.locator('input[type="checkbox"]').check();
+  await page.waitForFunction(
+    (was) => {
+      const el = [...document.querySelectorAll("span")].find((n) =>
+        /^\d+ of \d+ done$/.test(n.textContent ?? ""),
+      );
+      const m = el?.textContent?.match(/(\d+) of/);
+      return m ? Number(m[1]) === was + 1 : false;
+    },
+    before.done,
+    { timeout: 10000 },
+  );
+  const ticked = await readCount();
+  if (ticked.done !== before.done + 1 || ticked.total !== before.total) {
+    throw new Error(`count went ${before.done}/${before.total} -> ${ticked.done}/${ticked.total}`);
+  }
+
+  // It survives a reload: the tick was saved, not just drawn.
+  await openPage(page, `${WEB}${projectPath}`);
+  await dismissToasts(page);
+  const afterReload = await readCount();
+  if (afterReload.done !== ticked.done) {
+    throw new Error(`after a reload the count is ${afterReload.done}, not ${ticked.done}`);
+  }
+
+  // 2. A task added by pressing Enter.
+  const typed = `Typed task ${stamp}`;
+  const box = page.getByLabel("New task", { exact: true });
+  await box.fill(typed);
+  await box.press("Enter");
+  await page.getByText(typed, { exact: true }).waitFor({ timeout: 10000 });
+  const added = await readCount();
+  if (added.total !== afterReload.total + 1) {
+    throw new Error(`the total went ${afterReload.total} -> ${added.total}`);
+  }
+  if ((await box.inputValue()) !== "") throw new Error("the box kept the text");
+
+  // 3. An expense, and the total underneath it.
+  const expensesSection = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Expenses", exact: true }) });
+  const readTotal = async () => {
+    const text = await expensesSection.innerText();
+    const m = text.match(/Total\s+([\d,]+\.\d{2}) MAD/);
+    if (!m) throw new Error(`no expenses total: "${text.replace(/\s+/g, " ").slice(0, 120)}"`);
+    return parseFloat(m[1].replace(/,/g, ""));
+  };
+  const totalBefore = await readTotal();
+  await logExpenseButton(page).click();
+  const panel = page.getByRole("dialog").first();
+  await panel.waitFor({ state: "visible", timeout: 10000 });
+  await panel.getByLabel("Description *", { exact: true }).fill("Stock photos");
+  await panel.getByLabel("Amount (MAD) *", { exact: true }).fill("40.25");
+  await panel.getByLabel("Date *", { exact: true }).fill("2026-12-04");
+  await panel.getByRole("button", { name: /^Log expense$/ }).click();
+  if (!/added/i.test(await toast(page))) throw new Error("the expense was not added");
+  await dismissToasts(page);
+  await page.waitForFunction(
+    (want) => (document.body.innerText.match(/Total\s+[\d,]+\.\d{2} MAD/) ?? [""])[0].includes(want),
+    (totalBefore + 40.25).toFixed(2),
+    { timeout: 10000 },
+  );
+  const totalAfter = await readTotal();
+  if (Math.abs(totalAfter - (totalBefore + 40.25)) > 0.001) {
+    throw new Error(`the total went ${totalBefore} -> ${totalAfter}, expected +40.25`);
+  }
+
+  // 4. The budget bar shows what the summary endpoint says.
+  const summary = await page.evaluate(async (path) => {
+    const id = path.split("/").pop();
+    const token = localStorage.getItem("token");
+    const res = await fetch(`http://localhost:3001/projects/${id}/summary`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return res.json();
+  }, projectPath);
+  const money = (n) =>
+    n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const body = (await page.evaluate(() => document.body.innerText)).replace(/\s+/g, " ");
+  for (const [label, value] of [
+    ["invoiced", summary.invoiced],
+    ["paid", summary.paid],
+    ["expenses", summary.expenses],
+  ]) {
+    if (!body.includes(`${money(value)} MAD`)) {
+      throw new Error(`the page does not show ${label} ${money(value)} MAD`);
+    }
+  }
+  if (Math.abs(summary.expenses - totalAfter) > 0.001) {
+    throw new Error(`summary expenses ${summary.expenses} but the list totals ${totalAfter}`);
+  }
+  if (!/invoiced of|No budget set/.test(body)) {
+    throw new Error("the budget figures are not written out in words");
+  }
+
+  for (const [name, w, h] of [["desktop", 1440, 900], ["mobile", 390, 844]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(300);
+    await hideDevOverlay(page);
+    await page.screenshot({ path: join(SHOTS, `project-${name}.png`), fullPage: true });
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (width > w) throw new Error(`${name}: scrollWidth ${width} wider than ${w}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  return `tick ${before.done}->${ticked.done} of ${ticked.total} and stuck; Enter added a task (${added.total}); expenses ${totalBefore} -> ${totalAfter}; bar matches the summary`;
+});
+await dismissToasts(page);
+
+await step(page, '"Create invoice from this project" arrives with both filled in', async () => {
+  await openPage(page, `${WEB}${projectPath}`);
+  await dismissToasts(page);
+  await page.getByRole("link", { name: /^Create invoice from this project$/ }).click();
+  await page.waitForURL(/\/invoices\?client=[0-9a-f-]+&project=[0-9a-f-]+/, { timeout: 10000 });
+
+  const clientSelect = page.getByLabel("Client *", { exact: true });
+  await clientSelect.waitFor({ state: "visible", timeout: 10000 });
+  await page.waitForFunction(
+    (expected) =>
+      [...document.querySelectorAll("select")].some(
+        (el) => el.selectedOptions[0]?.textContent?.trim() === expected,
+      ),
+    clientName,
+    { timeout: 10000 },
+  );
+  const chosenClient = await clientSelect.evaluate((el) => el.selectedOptions[0]?.textContent?.trim());
+  if (chosenClient !== clientName) {
+    throw new Error(`the form opened on client "${chosenClient}"`);
+  }
+  const chosenProject = await page
+    .getByLabel("Project", { exact: true })
+    .evaluate((el) => el.selectedOptions[0]?.textContent?.trim());
+  if (chosenProject !== projectTitle) {
+    throw new Error(`the form opened on project "${chosenProject}", not "${projectTitle}"`);
+  }
+  await page.getByRole("button", { name: /^Cancel$/ }).click();
+  return `client "${chosenClient}" and project "${chosenProject}" already chosen`;
 });
 await dismissToasts(page);
 
