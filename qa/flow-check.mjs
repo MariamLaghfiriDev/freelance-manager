@@ -2098,6 +2098,40 @@ await step(page, "editing an invoice changes a quantity and the total follows", 
 });
 await dismissToasts(page);
 
+await step(page, "a quantity of 1.5 totals, saves and prints as 1.5", async () => {
+  await openPage(page, `${WEB}${editorInvoicePath}/edit`);
+  await dismissToasts(page);
+  const qty = page.getByLabel("Quantity, line 1 *", { exact: true });
+  await qty.waitFor({ state: "visible", timeout: 10000 });
+  const price = Number(await page.getByLabel(/^Unit price \(.+\), line 1 \*$/).inputValue());
+  const money = (n) => `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MAD`;
+  const parse = (t) => Number(t.replace(/[^0-9.]/g, ""));
+  const before = parse((await liveTotal(page)).trim());
+  const oldQty = Number(await qty.inputValue());
+  // Same half-up, whole-cents sum as the API's lineAmount().
+  const line = (q) => Math.round((Math.round(q * 100) * Math.round(price * 100)) / 100) / 100;
+  const expected = money(Math.round((before - line(oldQty) + line(1.5)) * 100) / 100);
+
+  await qty.fill("1.5");
+  const after = (await liveTotal(page)).trim();
+  if (after !== expected) throw new Error(`with 1.5 the live total reads "${after}", expected ${expected}`);
+  if ((await qty.getAttribute("inputmode")) !== "decimal") {
+    throw new Error("the quantity input does not offer a decimal keypad on phones");
+  }
+
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await page.waitForURL(/\/invoices\/[0-9a-f-]{36}$/, { timeout: 15000 });
+  await invoiceNumberOn(page);
+  const cells = await page.locator("article [role=row] [role=cell]").allInnerTexts();
+  if (!cells.some((c) => c.trim() === "1.5")) {
+    throw new Error(`the invoice page shows no "1.5" quantity: ${cells.slice(0, 8).join(" | ")}`);
+  }
+  const text = await page.evaluate(() => document.body.innerText);
+  if (!text.includes(expected)) throw new Error(`the saved invoice does not total ${expected}`);
+  return `quantity ${oldQty} -> 1.5 at ${money(price)}, live and saved total ${expected}, the invoice shows 1.5`;
+});
+await dismissToasts(page);
+
 await step(page, "leaving the editor with unsaved changes asks first", async () => {
   const invoicesLink = () => page.locator('a[href="/invoices"]:visible').first();
 

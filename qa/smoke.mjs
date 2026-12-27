@@ -514,6 +514,32 @@ check('PATCH title: null -> 400, not 500', r.status === 400, r);
 r = await call('PATCH', `/projects/${projU}`, { status: null }, tokA);
 check('PATCH status: null -> 400, not 500', r.status === 400, r);
 
+// --- Fractional quantities (roadmap 5.3)
+r = await call('POST', '/invoices', {
+  clientId: clientA,
+  dueDate: due,
+  items: [
+    { description: 'Design, hours', quantity: 1.5, unitPrice: 400 },
+    { description: 'Rounding case', quantity: 0.15, unitPrice: 13.7 },
+  ],
+}, tokA);
+const invF = r.data?.id;
+check('an invoice takes a quantity of 1.5', r.status === 201, r);
+check('1.5 x 400 + 0.15 x 13.70 totals 602.06 (2.055 rounds up)', r.data?.totalAmount === 602.06, r.data?.totalAmount);
+r = await call('GET', `/invoices/${invF}`, null, tokA);
+const fItems = r.data?.items ?? [];
+check('quantity reads back as the number 1.5, not text', fItems.some((i) => i.quantity === 1.5 && typeof i.quantity === 'number'), fItems.map((i) => i.quantity));
+check('each line total is rounded to the cent', fItems.some((i) => i.total === 600) && fItems.some((i) => i.total === 2.06), fItems.map((i) => i.total));
+r = await call('PATCH', `/invoices/${invF}`, { items: [{ description: 'Design, hours', quantity: 2.25, unitPrice: 400 }] }, tokA);
+check('editing the quantity to 2.25 makes the total 900', r.status === 200 && r.data?.totalAmount === 900, r.data?.totalAmount);
+for (const [quantity, why] of [[1.234, 'more than 2 decimals'], [0, 'zero'], [-1, 'negative'], [100000000, 'beyond decimal(10,2)']]) {
+  r = await call('POST', '/invoices', { clientId: clientA, dueDate: due, items: [{ description: 'Bad', quantity, unitPrice: 10 }] }, tokA);
+  check(`a quantity of ${quantity} (${why}) -> 400`, r.status === 400, r);
+}
+r = await call('GET', `/invoices/${invU}`, null, tokA);
+check('a whole-number quantity still reads as the number 1', r.data?.items?.[0]?.quantity === 1, r.data?.items);
+await call('DELETE', `/invoices/${invF}`, null, tokA);
+
 // --- Cleanup cascade
 r = await call('DELETE', `/clients/${clientA}`, null, tokA);
 check('delete client -> 204', r.status === 204, r);

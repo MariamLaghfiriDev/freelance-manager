@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import api from "@/lib/axios";
-import { CURRENCY, formatDate, formatMoney } from "@/lib/format";
+import { CURRENCY, formatDate, formatMoney, lineAmount } from "@/lib/format";
 import { statusLabel } from "@/lib/status";
 import { stripEmpty, toPatch } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
@@ -115,16 +115,15 @@ const toNumber = (text: string): number => {
 
 /** The unit price as the API will store it: 2 decimals, 0 while blank. */
 const priceOf = (line: Line) => Math.round(toNumber(line.unitPrice) * 100) / 100;
-/** Whole numbers only until roadmap 5.3 makes quantity decimal. */
-const quantityOf = (line: Line) => Math.trunc(toNumber(line.quantity));
+/** The quantity as the API will store it: 2 decimals (1.5 hours), 0 while blank. */
+const quantityOf = (line: Line) => Math.round(toNumber(line.quantity) * 100) / 100;
 
 /**
- * One line's money, rounded the way the API rounds it
- * (`roundMoney(quantity * unitPrice)` per item, then the sum), so the total
- * on screen is the total that comes back from the save.
+ * One line's money, rounded the way the API rounds it (`lineAmount` per
+ * item, then the sum), so the total on screen is the total that comes back
+ * from the save.
  */
-const lineTotal = (line: Line) =>
-  Math.round(quantityOf(line) * priceOf(line) * 100) / 100;
+const lineTotal = (line: Line) => lineAmount(quantityOf(line), priceOf(line));
 
 /**
  * The keys are numbered per editor, from a counter that only ever moves in
@@ -386,9 +385,7 @@ export function InvoiceEditor({
     for (const line of lines) {
       const problems: LineError = {};
       if (!line.description.trim()) problems.description = "Describe this line.";
-      if (!(quantityOf(line) >= 1)) {
-        problems.quantity = "A whole number, 1 or more.";
-      }
+      if (!(quantityOf(line) > 0)) problems.quantity = "More than 0.";
       if (!(priceOf(line) > 0)) problems.unitPrice = "More than 0.";
       if (Object.keys(problems).length) perLine[line.key] = problems;
     }
@@ -584,7 +581,7 @@ export function InvoiceEditor({
                     </LineLabel>
                     <input
                       id={id("quantity")}
-                      inputMode="numeric"
+                      inputMode="decimal"
                       value={line.quantity}
                       onChange={(e) => updateLine(line.key, "quantity", e.target.value)}
                       aria-invalid={errors.quantity ? true : undefined}

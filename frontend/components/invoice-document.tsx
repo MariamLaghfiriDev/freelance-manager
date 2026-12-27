@@ -1,5 +1,5 @@
 import { Wordmark } from "@/components/Logo";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate, formatMoney, formatQuantity } from "@/lib/format";
 
 /**
  * The invoice itself — the piece of paper a client keeps (roadmap 4.8,
@@ -119,11 +119,11 @@ export function InvoiceDocument({ invoice }: { invoice: InvoiceDocumentData }) {
             <span role="cell">
               {item.description}
               <span className="num mt-0.5 block text-[13px] text-ink-soft sm:hidden">
-                {item.quantity} × {formatMoney(item.unitPrice)}
+                {formatQuantity(item.quantity)} × {formatMoney(item.unitPrice)}
               </span>
             </span>
             <span role="cell" className="num hidden text-right sm:block">
-              {item.quantity}
+              {formatQuantity(item.quantity)}
             </span>
             <span role="cell" className="num hidden text-right sm:block">
               {formatMoney(item.unitPrice)}

@@ -22,6 +22,27 @@ export function formatMoney(value: number | null | undefined): string {
 }
 
 /**
+ * quantity x unitPrice, rounded half-up to the cent — the same sum as the
+ * API's `lineAmount()` (backend/src/common/utils/money.ts), so the editor's
+ * live total is the total the save returns.
+ *
+ * Both values have at most 2 decimals, so in hundredths they are whole
+ * numbers and their product is exact. Multiplying the decimals is not:
+ * 0.15 * 13.7 is 2.0549999999999997, which would round to 2.05, not 2.06.
+ */
+export function lineAmount(quantity: number, unitPrice: number): number {
+  const product = Math.round(quantity * 100) * Math.round(unitPrice * 100);
+  return Math.round(product / 100) / 100;
+}
+
+const QUANTITY = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+
+/** A line's quantity as written on an invoice: "2", "1.5", "0.25", "1,000". */
+export function formatQuantity(value: number | null | undefined): string {
+  return QUANTITY.format(typeof value === "number" && Number.isFinite(value) ? value : 0);
+}
+
+/**
  * One date format for the whole app (roadmap 4.4b): "20 Dec 2026".
  *
  * `toLocaleDateString()` with no arguments followed the browser's locale, so

@@ -12,7 +12,7 @@ import { UpdateInvoiceDto } from './dto/update-invoice.dto';
 import { CreateInvoiceItemDto } from './dto/create-invoice-item.dto';
 import { ClientsService } from '../clients/clients.service';
 import { ProjectsService } from '../projects/projects.service';
-import { roundMoney } from '../common/utils/money';
+import { lineAmount, roundMoney } from '../common/utils/money';
 import { PaginatedResult } from '../common/dto/pagination.dto';
 import { InvoiceListQueryDto } from '../common/dto/list-query.dto';
 import {
@@ -62,7 +62,7 @@ export class InvoicesService {
   static calculateTotal(items: { quantity: number; unitPrice: number }[]) {
     return roundMoney(
       items.reduce(
-        (sum, item) => sum + roundMoney(item.quantity * item.unitPrice),
+        (sum, item) => sum + lineAmount(item.quantity, item.unitPrice),
         0,
       ),
     );
@@ -76,7 +76,7 @@ export class InvoicesService {
     return items.map((item) =>
       manager.create(InvoiceItem, {
         ...item,
-        total: roundMoney(item.quantity * item.unitPrice),
+        total: lineAmount(item.quantity, item.unitPrice),
         invoiceId,
       }),
     );

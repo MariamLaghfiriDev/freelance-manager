@@ -16,7 +16,14 @@ export class InvoiceItem {
   @Column()
   description: string;
 
-  @Column({ type: 'int', default: 1 })
+  // Fractional since roadmap 5.3, for things like 1.5 hours.
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    default: 1,
+    transformer: decimalTransformer,
+  })
   quantity: number;
 
   @Column({
