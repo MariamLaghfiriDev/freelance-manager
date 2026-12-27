@@ -37,16 +37,23 @@ body {
 
 /* A row in a ledger list (components/ledger.tsx). The two templates come in
    as custom properties from the list, because a media query cannot live in
-   an inline style and the columns differ per page. */
-.ledger-row {
-  display: grid;
-  grid-template-columns: var(--ledger-cols-sm, 1fr auto);
-  align-items: center;
-  gap: 1rem;
-}
-@media (min-width: 48rem) {
+   an inline style and the columns differ per page.
+
+   It lives in the components layer on purpose: an unlayered rule beats every
+   Tailwind utility, so a bare `.ledger-row { display: grid }` was overruling
+   the `hidden` on the column headings and showing them on phones, wrapped
+   over three lines, on all three lists (found in 4.8, dating from 4.5). */
+@layer components {
   .ledger-row {
-    grid-template-columns: var(--ledger-cols);
+    display: grid;
+    grid-template-columns: var(--ledger-cols-sm, 1fr auto);
+    align-items: center;
+    gap: 1rem;
+  }
+  @media (min-width: 48rem) {
+    .ledger-row {
+      grid-template-columns: var(--ledger-cols);
+    }
   }
 }
 

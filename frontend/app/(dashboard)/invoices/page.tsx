@@ -2,43 +2,65 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import toast from "react-hot-toast";
 import api from "@/lib/axios";
 import { formatDate, formatMoney } from "@/lib/format";
 import { statusLabel, statusPill } from "@/lib/status";
 import { showApiError } from "@/lib/api-error";
-import { ConfirmDialog } from "@/components/confirm-dialog";
-import { PRIMARY_BUTTON } from "@/components/page-header";
+import { PageHeader, PRIMARY_BUTTON } from "@/components/page-header";
+import { Ledger, LedgerRow } from "@/components/ledger";
 
-interface Client { id: string; fullName: string; }
+/**
+ * The invoices ledger (roadmap 4.8, design/screens/Invoice.html).
+ *
+ * The third list built from the same header and list components as clients
+ * and projects, so all three read as one app: counted status tabs, a 2px
+ * ink rule, and the whole row a link to the invoice. Editing and deleting
+ * live on the invoice's own page, as they do for the other two — the row has
+ * nothing competing with the link, and no shouted column headings.
+ */
+
 interface Invoice {
   id: string;
   invoiceNumber: string;
   status: string;
   dueDate: string;
   totalAmount: number;
-  client: Client | null;
+  client: { id: string; fullName: string } | null;
+  project: { id: string; title: string } | null;
 }
 
-const STATUSES = ["all", "draft", "sent", "paid", "overdue"];
+type StatusCounts = Record<string, number>;
+
+const TABS = ["all", "draft", "sent", "paid", "overdue"];
+
 /** The tabs add "all" on top of the real statuses. */
-const filterLabel = (s: string) => (s === "all" ? "All" : statusLabel(s));
+const tabLabel = (s: string) => (s === "all" ? "All" : statusLabel(s));
+
+/** Invoice / Project / Due / Amount / Status. */
+const COLUMNS = "1.8fr 1.5fr 130px 1fr 110px";
+/** Phones keep the number and client, the amount and the status pill. */
+const MOBILE_COLUMNS = "1fr auto auto";
 
 /**
- * The invoices list. Step 4.8 gives it the ledger treatment the other lists
- * already have; 4.7 only took the form off it — New invoice and Edit are
- * links to `/invoices/new` and `/invoices/[id]/edit` now, so the list is a
- * list again.
+ * True when the due date has gone by and the money has not arrived.
+ *
+ * The API flips sent invoices to overdue whenever the list is read, so the
+ * status is normally enough; the date check covers a row that was fetched
+ * before midnight and is still on screen after it.
  */
+function isOverdue(invoice: Invoice): boolean {
+  if (invoice.status === "overdue") return true;
+  if (invoice.status !== "sent") return false;
+  return String(invoice.dueDate).slice(0, 10) < new Date().toISOString().slice(0, 10);
+}
+
 export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState<StatusCounts>({});
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [filter, setFilter] = useState("all");
   const [loading, setLoading] = useState(true);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<Invoice | null>(null);
 
   // Both arguments are always passed: reading `page` and `filter` through a
   // default would make this a new function on every render, which is exactly
@@ -47,19 +69,26 @@ export default function InvoicesPage() {
     try {
       const params: Record<string, string | number> = { page: p, limit: 20 };
       if (status !== "all") params.status = status;
-      const res = await api.get<{ data: Invoice[]; total: number; page: number; totalPages: number }>(
-        "/invoices",
-        { params },
-      );
+      const res = await api.get<{
+        data: Invoice[];
+        page: number;
+        totalPages: number;
+        statusCounts: StatusCounts;
+      }>("/invoices", { params });
       setInvoices(res.data.data);
-      setTotal(res.data.total);
       setPage(res.data.page);
       setTotalPages(res.data.totalPages);
-    } catch (err) { showApiError(err, "Failed to load invoices"); }
-    finally { setLoading(false); }
+      setCounts(res.data.statusCounts ?? {});
+    } catch (err) {
+      showApiError(err, "Failed to load invoices");
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  useEffect(() => { load(1, "all"); }, [load]);
+  useEffect(() => {
+    load(1, "all");
+  }, [load]);
 
   function changeFilter(status: string) {
     setFilter(status);
@@ -67,134 +96,148 @@ export default function InvoicesPage() {
     load(1, status);
   }
 
-  async function handleDelete(invoice: Invoice) {
-    setDeletingId(invoice.id);
-    try {
-      await api.delete(`/invoices/${invoice.id}`);
-      setConfirmDelete(null);
-      toast.success("Invoice deleted");
-      load(page, filter);
-    } catch (err) { showApiError(err, "Failed to delete invoice"); }
-    finally { setDeletingId(null); }
-  }
-
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-ink">Invoices</h1>
-          <p className="text-sm text-ink-soft mt-0.5">{total} {filter === "all" ? "total" : filterLabel(filter).toLowerCase()}</p>
+      {/* The count is how many invoices there are, not how many this tab
+          holds — the tab says that itself, and a heading that changed with
+          every tab would read as the list having shrunk. */}
+      <PageHeader
+        title="Invoices"
+        count={counts.all ?? 0}
+        actions={
+          <Link href="/invoices/new" className={PRIMARY_BUTTON}>
+            New invoice
+          </Link>
+        }
+      />
+
+      {/* Status tabs. Real buttons in a tablist, each carrying its count, so
+          an empty tab says 0 rather than disappearing. */}
+      <div role="tablist" aria-label="Filter by status" className="flex flex-wrap gap-1.5">
+        {TABS.map((tab) => {
+          const selected = filter === tab;
+          return (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => changeFilter(tab)}
+              className={`inline-flex h-10 items-center rounded-full border px-4 text-sm font-semibold ${
+                selected
+                  ? "border-ink bg-ink text-paper"
+                  : "border-rule bg-paper text-ink hover:bg-ledger"
+              }`}
+            >
+              {tabLabel(tab)}
+              <span className="num ml-1.5 opacity-70">{counts[tab] ?? 0}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {loading ? (
+        <div className="flex h-48 items-center justify-center">
+          <div className="h-6 w-6 animate-spin rounded-full border-2 border-ink border-t-transparent" />
         </div>
-        <Link href="/invoices/new" className={PRIMARY_BUTTON}>
-          New invoice
-        </Link>
-      </div>
-
-      {/* Filter tabs */}
-      <div className="flex max-w-full gap-1 overflow-x-auto bg-ledger p-1 rounded-lg w-fit">
-        {STATUSES.map((s) => (
-          <button key={s} onClick={() => changeFilter(s)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${filter === s ? "bg-paper text-ink shadow-sm" : "text-ink-soft hover:text-ink"}`}>
-            {filterLabel(s)}
-          </button>
-        ))}
-      </div>
-
-      {/* Table */}
-      <div className="bg-paper border border-rule rounded-xl shadow-sm overflow-hidden">
-        {loading ? (
-          <div className="flex items-center justify-center h-48">
-            <div className="w-6 h-6 rounded-full border-2 border-ink border-t-transparent animate-spin" />
-          </div>
-        ) : invoices.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-48">
-            <p className="text-sm text-ink-soft">No invoices found</p>
-            {filter === "all" && (
-              <Link href="/invoices/new" className="mt-2 text-sm font-semibold text-ink hover:underline">
-                Create your first invoice
+      ) : invoices.length === 0 ? (
+        <div className="rounded-[14px] border border-rule bg-paper px-6 py-12 text-center">
+          {filter === "all" ? (
+            <>
+              <h2 className="font-display text-xl font-semibold">No invoices yet.</h2>
+              <p className="mt-2 text-ink-soft">
+                Bill a client for a project, and what you are owed shows up here.
+              </p>
+              <Link href="/invoices/new" className={`mt-6 ${PRIMARY_BUTTON}`}>
+                New invoice
               </Link>
-            )}
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-          <table className="w-full min-w-[44rem] text-sm">
-            <thead>
-              <tr className="border-b border-rule bg-ledger/60">
-                <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Invoice</th>
-                <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Client</th>
-                <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Due</th>
-                <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Amount</th>
-                <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Status</th>
-                <th className="px-5 py-3" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-rule">
-              {invoices.map((inv) => (
-                <tr key={inv.id} className="hover:bg-ledger/60 transition-colors">
-                  <td className="px-5 py-3.5">
-                    <Link href={`/invoices/${inv.id}`} className="font-medium text-ink hover:text-ink transition-colors">
-                      {inv.invoiceNumber}
-                    </Link>
-                  </td>
-                  <td className="px-5 py-3.5 text-ink-soft">{inv.client?.fullName ?? "—"}</td>
-                  <td className="px-5 py-3.5 text-ink-soft text-xs">{formatDate(inv.dueDate)}</td>
-                  <td className="px-5 py-3.5 font-medium text-ink">{formatMoney(inv.totalAmount)}</td>
-                  <td className="px-5 py-3.5">
-                    <span className={statusPill(inv.status)}>
-                      {statusLabel(inv.status)}
-                    </span>
-                  </td>
-                  <td className="px-5 py-3.5">
-                    <div className="flex items-center justify-end gap-2">
-                      <Link href={`/invoices/${inv.id}`} className="text-xs text-ink-soft hover:text-ink px-2.5 py-1 rounded-md hover:bg-ledger transition-colors">View</Link>
-                      <Link href={`/invoices/${inv.id}/edit`} className="text-xs text-ink-soft hover:text-ink px-2.5 py-1 rounded-md hover:bg-ledger transition-colors">Edit</Link>
-                      <button onClick={() => setConfirmDelete(inv)} disabled={deletingId === inv.id}
-                        className="text-xs text-ink-soft hover:text-due px-2.5 py-1 rounded-md hover:bg-due-soft transition-colors disabled:opacity-50">
-                        Delete
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
-        )}
-      </div>
+            </>
+          ) : (
+            <>
+              <h2 className="font-display text-xl font-semibold">
+                No {tabLabel(filter).toLowerCase()} invoices
+              </h2>
+              <p className="mt-2 text-ink-soft">Nothing in this tab right now.</p>
+              <button
+                type="button"
+                onClick={() => changeFilter("all")}
+                className={`mt-6 ${PRIMARY_BUTTON}`}
+              >
+                Show all invoices
+              </button>
+            </>
+          )}
+        </div>
+      ) : (
+        <Ledger
+          columns={COLUMNS}
+          mobileColumns={MOBILE_COLUMNS}
+          headings={[
+            "Invoice",
+            "Project",
+            "Due",
+            { label: "Amount", align: "right" },
+            "Status",
+          ]}
+        >
+          {invoices.map((inv) => {
+            const late = isOverdue(inv);
+            return (
+              <LedgerRow key={inv.id} href={`/invoices/${inv.id}`}>
+                <span className="min-w-0">
+                  <span className="num block truncate text-base font-semibold">
+                    {inv.invoiceNumber}
+                  </span>
+                  <span className="block truncate text-sm text-ink-soft">
+                    {inv.client?.fullName ?? "—"}
+                  </span>
+                </span>
+                {/* The project and the due date are what a phone drops. */}
+                <span className="hidden min-w-0 truncate text-sm text-ink-soft md:block">
+                  {inv.project?.title ?? "—"}
+                </span>
+                <span
+                  className={`num hidden text-sm md:block ${late ? "text-due" : "text-ink-soft"}`}
+                >
+                  {formatDate(inv.dueDate)}
+                  {late && <span className="sr-only"> — overdue</span>}
+                </span>
+                <span className="num text-right font-semibold whitespace-nowrap">
+                  {formatMoney(inv.totalAmount)}
+                </span>
+                <span className="text-right md:text-left">
+                  <span className={statusPill(inv.status)}>{statusLabel(inv.status)}</span>
+                </span>
+              </LedgerRow>
+            );
+          })}
+        </Ledger>
+      )}
 
-      {/* Pagination */}
       {totalPages > 1 && (
         <div className="flex items-center justify-between">
-          <p className="text-xs text-ink-soft">Page {page} of {totalPages}</p>
-          <div className="flex gap-1">
+          <p className="text-sm text-ink-soft">
+            Page {page} of {totalPages}
+          </p>
+          <div className="flex gap-2">
             <button
+              type="button"
               onClick={() => load(page - 1, filter)}
               disabled={page <= 1}
-              className="px-3 py-1.5 text-xs font-medium text-ink-soft hover:text-ink bg-paper border border-rule rounded-lg transition-colors disabled:opacity-40"
+              className="h-11 rounded-[9px] border border-rule bg-paper px-4 text-sm font-semibold hover:bg-ledger disabled:opacity-40"
             >
               Previous
             </button>
             <button
+              type="button"
               onClick={() => load(page + 1, filter)}
               disabled={page >= totalPages}
-              className="px-3 py-1.5 text-xs font-medium text-ink-soft hover:text-ink bg-paper border border-rule rounded-lg transition-colors disabled:opacity-40"
+              className="h-11 rounded-[9px] border border-rule bg-paper px-4 text-sm font-semibold hover:bg-ledger disabled:opacity-40"
             >
               Next
             </button>
           </div>
         </div>
-      )}
-
-      {/* Confirm before deleting */}
-      {confirmDelete && (
-        <ConfirmDialog
-          title="Delete invoice"
-          message={`Delete ${confirmDelete.invoiceNumber}? This can't be undone.`}
-          busy={deletingId === confirmDelete.id}
-          onCancel={() => setConfirmDelete(null)}
-          onConfirm={() => handleDelete(confirmDelete)}
-        />
       )}
     </div>
   );

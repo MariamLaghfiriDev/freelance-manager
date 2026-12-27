@@ -2,68 +2,121 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import api from "@/lib/axios";
-import { formatDate, formatMoney } from "@/lib/format";
-import { statusColors, statusLabel } from "@/lib/status";
+import { formatMoney } from "@/lib/format";
+import { statusLabel, statusPill } from "@/lib/status";
 import { isNotFound, showApiError } from "@/lib/api-error";
 import { NotFoundPanel } from "@/components/not-found-panel";
-import { Wordmark } from "@/components/Logo";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import {
+  PageHeader,
+  PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
+} from "@/components/page-header";
+import { Ledger, LedgerRow } from "@/components/ledger";
+import {
+  InvoiceDocument,
+  type InvoiceDocumentData,
+} from "@/components/invoice-document";
 
-interface Invoice {
+/**
+ * One invoice (roadmap 4.8, design/screens/Invoice.html).
+ *
+ * On a wide screen the other invoices sit beside this one, so you can walk
+ * through them without going back to the list; on a phone there is only the
+ * invoice and the way back. The document itself is shared with the print
+ * view (components/invoice-document.tsx), so the page a client is shown and
+ * the page they are sent are the same page.
+ */
+
+interface Invoice extends InvoiceDocumentData {
+  id: string;
+}
+
+/** A row in the list beside the invoice. */
+interface InvoiceRow {
   id: string;
   invoiceNumber: string;
   status: string;
-  dueDate: string;
   totalAmount: number;
-  notes: string | null;
-  createdAt: string;
-  client: { fullName: string; email: string | null; company: string | null; address: string | null } | null;
-  project: { title: string } | null;
-  items: { id: string; description: string; quantity: number; unitPrice: number; total: number }[];
+  client: { fullName: string } | null;
 }
 
-
+/** How many of the others fit beside the invoice without becoming a list. */
+const SIDE_LIST_LIMIT = 8;
 
 /**
- * The one move each status can make, so an invoice can be moved along without
- * opening the Edit form. A paid invoice has nowhere left to go.
+ * The one move each status can make, so an invoice can be moved along
+ * without opening the editor. A paid invoice has nowhere left to go.
  */
-const NEXT_STATUS: Record<string, { status: string; label: string; style: string } | undefined> = {
-  draft: { status: "sent", label: "Mark as sent", style: "bg-ink text-paper" },
-  sent: { status: "paid", label: "Mark as paid", style: "bg-paid text-paper" },
-  overdue: { status: "paid", label: "Mark as paid", style: "bg-paid text-paper" },
+const NEXT_STATUS: Record<
+  string,
+  { status: string; label: string; style: string } | undefined
+> = {
+  draft: { status: "sent", label: "Mark as sent", style: PRIMARY_BUTTON },
+  sent: {
+    status: "paid",
+    label: "Mark as paid",
+    style:
+      "inline-flex h-11 shrink-0 items-center rounded-[9px] bg-paid px-4 text-[15px] font-semibold text-paper hover:opacity-90",
+  },
+  overdue: {
+    status: "paid",
+    label: "Mark as paid",
+    style:
+      "inline-flex h-11 shrink-0 items-center rounded-[9px] bg-paid px-4 text-[15px] font-semibold text-paper hover:opacity-90",
+  },
 };
 
+/** Whole calendar days from today to a `YYYY-MM-DD` due date, in UTC. */
+function daysUntil(dueDate: string): number {
+  const due = Date.parse(`${String(dueDate).slice(0, 10)}T00:00:00Z`);
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((due - today) / 86400000);
+}
 
+const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 
-export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]">) {
+/** Where this invoice has got to, in a sentence rather than a pill. */
+function statusLine(invoice: Invoice): string {
+  const left = daysUntil(invoice.dueDate);
+  switch (invoice.status) {
+    case "paid":
+      return "Paid. Nothing left to collect.";
+    case "overdue":
+      return `Overdue by ${days(Math.max(1, -left))}.`;
+    case "sent":
+      if (left > 0) return `Sent. Due in ${days(left)}.`;
+      return left === 0 ? "Sent. Due today." : `Sent. Due ${days(-left)} ago.`;
+    default:
+      return "Draft. Not sent to the client yet.";
+  }
+}
+
+export default function InvoiceDetailPage({
+  params,
+}: PageProps<"/invoices/[id]">) {
+  const router = useRouter();
   const [id, setId] = useState<string | null>(null);
   const [invoice, setInvoice] = useState<Invoice | null>(null);
+  const [others, setOthers] = useState<InvoiceRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
   const [savingStatus, setSavingStatus] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
-  /** PATCH the status and keep the response, so the page never reloads. */
-  async function saveStatus(status: string) {
-    if (!id) return;
-    setSavingStatus(true);
-    try {
-      const res = await api.patch<Invoice>(`/invoices/${id}`, { status });
-      setInvoice(res.data);
-      toast.success(`Invoice marked as ${statusLabel(status).toLowerCase()}`);
-    } catch (err) {
-      showApiError(err, "Failed to change the status");
-    } finally {
-      setSavingStatus(false);
-    }
-  }
-
-  useEffect(() => { params.then(({ id }) => setId(id)); }, [params]);
+  useEffect(() => {
+    params.then(({ id }) => setId(id));
+  }, [params]);
 
   useEffect(() => {
     if (!id) return;
-    api.get<Invoice>(`/invoices/${id}`)
+    api
+      .get<Invoice>(`/invoices/${id}`)
       .then((res) => setInvoice(res.data))
       .catch((err) => {
         // A deleted invoice is not an error to toast over an empty page.
@@ -73,158 +126,192 @@ export default function InvoiceDetailPage({ params }: PageProps<"/invoices/[id]"
       .finally(() => setLoading(false));
   }, [id]);
 
-  if (loading) return (
-    <div className="flex items-center justify-center h-64">
-      <div className="w-6 h-6 rounded-full border-2 border-ink border-t-transparent animate-spin" />
-    </div>
-  );
+  // The list beside the invoice. A failure here costs navigation, not the
+  // invoice, so it stays quiet rather than toasting over a page that loaded.
+  useEffect(() => {
+    if (!id) return;
+    api
+      .get<{ data: InvoiceRow[] }>("/invoices", {
+        params: { page: 1, limit: SIDE_LIST_LIMIT },
+      })
+      .then((res) => setOthers(res.data.data))
+      .catch(() => setOthers([]));
+  }, [id]);
+
+  /** PATCH the status and keep the response, so the page never reloads. */
+  async function saveStatus(status: string) {
+    if (!id) return;
+    setSavingStatus(true);
+    try {
+      const res = await api.patch<Invoice>(`/invoices/${id}`, { status });
+      setInvoice(res.data);
+      setOthers((rows) =>
+        rows.map((row) =>
+          row.id === id ? { ...row, status: res.data.status } : row,
+        ),
+      );
+      toast.success(`Invoice marked as ${statusLabel(status).toLowerCase()}`);
+    } catch (err) {
+      showApiError(err, "Failed to change the status");
+    } finally {
+      setSavingStatus(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!id) return;
+    setDeleting(true);
+    try {
+      await api.delete(`/invoices/${id}`);
+      toast.success("Invoice deleted");
+      router.push("/invoices");
+    } catch (err) {
+      showApiError(err, "Failed to delete invoice");
+      setDeleting(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex h-64 items-center justify-center">
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-ink border-t-transparent" />
+      </div>
+    );
+  }
 
   if (missing || !invoice) {
-    return <NotFoundPanel item="invoice" backHref="/invoices" backLabel="Back to invoices" />;
+    return (
+      <NotFoundPanel
+        item="invoice"
+        backHref="/invoices"
+        backLabel="Back to invoices"
+      />
+    );
   }
 
   const next = NEXT_STATUS[invoice.status];
 
   return (
-    <div className="space-y-4">
-      {/* Page header — hidden on print. The h1 lives out here at container
-          width so it starts where the logo does, like every other page
-          (4.4b); the document below is the narrow part. */}
+    <div className="space-y-6">
+      {/* Hidden on paper: printing this page rather than the print view
+          still puts only the invoice on the sheet (globals.css).
+
+          The header spans the page rather than sitting in the right column:
+          the design puts a title at this corner too, but there it is the
+          list's, and every other page in the app starts its h1 where the
+          logo starts (4.4b). */}
       <div className="print:hidden">
-        <Link href="/invoices" className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-soft transition-colors hover:text-ink">
-          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-          </svg>
-          Invoices
-        </Link>
-        <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
-          <h1 className="num font-display text-[28px] font-bold tracking-[-0.02em] sm:text-4xl">
-            {invoice.invoiceNumber}
-          </h1>
-          <div className="flex flex-wrap items-center gap-2">
-          {next ? (
-            <button
-              type="button"
-              onClick={() => saveStatus(next.status)}
-              disabled={savingStatus}
-              className={`h-11 rounded-[9px] px-4 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60 ${next.style}`}
-            >
-              {savingStatus ? "Saving…" : next.label}
-            </button>
-          ) : (
-            <span className="inline-flex h-11 items-center rounded-[9px] bg-paid-soft px-4 text-sm font-semibold text-paid">
-              Paid
+        <PageHeader
+          title={invoice.invoiceNumber}
+          back={{ href: "/invoices", label: "Invoices" }}
+          subtitle={
+            <span className="flex flex-wrap items-center gap-2.5">
+              <span className={statusPill(invoice.status)}>
+                {statusLabel(invoice.status)}
+              </span>
+              <span>{statusLine(invoice)}</span>
             </span>
-          )}
-          <Link
-            href={`/invoices/${invoice.id}/edit`}
-            className="flex h-11 items-center rounded-[9px] border border-rule bg-paper px-4 text-sm font-semibold text-ink hover:bg-ledger"
-          >
-            Edit
-          </Link>
-          <Link
-            href={`/invoices/${invoice.id}/print`}
-            target="_blank"
-            className="flex h-11 items-center gap-2 rounded-[9px] border border-rule bg-paper px-4 text-sm font-semibold text-ink-soft transition-colors hover:text-ink"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a1 1 0 001-1v-4a1 1 0 00-1-1H9a1 1 0 00-1 1v4a1 1 0 001 1zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-            </svg>
-            Print / Download
-          </Link>
-          </div>
-        </div>
+          }
+          actions={
+            <>
+              {next && (
+                <button
+                  type="button"
+                  onClick={() => saveStatus(next.status)}
+                  disabled={savingStatus}
+                  className={`${next.style} disabled:opacity-60`}
+                >
+                  {savingStatus ? "Saving…" : next.label}
+                </button>
+              )}
+              <Link
+                href={`/invoices/${invoice.id}/edit`}
+                className={SECONDARY_BUTTON}
+              >
+                Edit
+              </Link>
+              <Link
+                href={`/invoices/${invoice.id}/print`}
+                target="_blank"
+                className={SECONDARY_BUTTON}
+              >
+                Print
+              </Link>
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="inline-flex h-11 shrink-0 items-center rounded-[9px] border border-rule bg-paper px-4 text-[15px] font-semibold text-due hover:bg-due-soft"
+              >
+                Delete
+              </button>
+            </>
+          }
+        />
       </div>
 
-      {/* Invoice card */}
-      {/* The document itself stays narrow, centred in the page container
-          rather than narrowing it (4.4b). */}
-      <div id="invoice-print" className="mx-auto w-full max-w-4xl space-y-8 rounded-2xl border border-rule bg-paper p-5 shadow-sm sm:p-8">
-
-        {/* Top: number + status */}
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <Wordmark className="mb-1 text-[15px]" />
-            <p className="num font-display text-2xl font-bold text-ink">{invoice.invoiceNumber}</p>
+      <div className="flex flex-col gap-7 lg:flex-row lg:items-start">
+        {/* The other invoices, beside this one, so you can walk through
+            them. Hidden on phones: there the back link is the way out, and
+            a list above the invoice would push it off the screen. */}
+        <aside
+          aria-label="Your invoices"
+          className="hidden print:hidden lg:block lg:w-[300px] lg:shrink-0"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-xl font-semibold">All invoices</h2>
+            <Link
+              href="/invoices/new"
+              className="inline-flex h-10 shrink-0 items-center rounded-[9px] bg-ink px-3.5 text-sm font-semibold text-paper hover:bg-ink/90"
+            >
+              New invoice
+            </Link>
           </div>
-          <span className={`${statusColors(invoice.status)} rounded-full px-3 py-1 text-xs font-semibold`}>
-            {statusLabel(invoice.status)}
-          </span>
-        </div>
-
-        {/* Client + meta */}
-        <div className="grid gap-6 sm:grid-cols-2 sm:gap-8">
-          <div>
-            <p className="text-xs font-medium text-ink-soft uppercase tracking-wide mb-2">Bill to</p>
-            <p className="font-semibold text-ink">{invoice.client?.fullName ?? "—"}</p>
-            {invoice.client?.company && <p className="text-sm text-ink-soft">{invoice.client.company}</p>}
-            {invoice.client?.email && <p className="text-sm text-ink-soft">{invoice.client.email}</p>}
-            {invoice.client?.address && <p className="text-sm text-ink-soft">{invoice.client.address}</p>}
-          </div>
-          <div className="space-y-2">
-            <div className="flex justify-between text-sm">
-              <span className="text-ink-soft">Invoice date</span>
-              <span className="text-ink">{formatDate(invoice.createdAt)}</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-ink-soft">Due date</span>
-              <span className="text-ink font-medium">{formatDate(invoice.dueDate)}</span>
-            </div>
-            {invoice.project && (
-              <div className="flex justify-between text-sm">
-                <span className="text-ink-soft">Project</span>
-                <span className="text-ink">{invoice.project.title}</span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Items table */}
-        <div className="overflow-x-auto rounded-xl border border-rule">
-          <table className="w-full min-w-[34rem] text-sm">
-            <thead>
-              <tr className="bg-ledger border-b border-rule">
-                <th className="text-left px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Description</th>
-                <th className="text-center px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Qty</th>
-                <th className="text-right px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Unit price</th>
-                <th className="text-right px-5 py-3 text-xs font-medium text-ink-soft uppercase tracking-wide">Total</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-rule">
-              {invoice.items.map((item, idx) => (
-                <tr key={idx}>
-                  <td className="px-5 py-3.5 text-ink">{item.description}</td>
-                  <td className="px-5 py-3.5 text-ink-soft text-center">{item.quantity}</td>
-                  <td className="px-5 py-3.5 text-ink-soft text-right">{formatMoney(item.unitPrice)}</td>
-                  <td className="px-5 py-3.5 font-medium text-ink text-right">{formatMoney(item.total)}</td>
-                </tr>
+          <div className="mt-4">
+            <Ledger columns="1fr auto" mobileColumns="1fr auto" headings={[]}>
+              {others.map((row) => (
+                <LedgerRow
+                  key={row.id}
+                  href={`/invoices/${row.id}`}
+                  current={row.id === invoice.id}
+                >
+                  <span className="min-w-0">
+                    <span className="num block truncate font-semibold">
+                      {row.invoiceNumber}
+                    </span>
+                    <span className="block truncate text-[13px] text-ink-soft">
+                      {row.client?.fullName ?? "—"}
+                    </span>
+                  </span>
+                  <span className="text-right">
+                    <span className="num block font-semibold whitespace-nowrap">
+                      {formatMoney(row.totalAmount)}
+                    </span>
+                    <span className={`${statusPill(row.status)} mt-1`}>
+                      {statusLabel(row.status)}
+                    </span>
+                  </span>
+                </LedgerRow>
               ))}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Total */}
-        <div className="flex justify-end">
-          <div className="w-64 space-y-2">
-            <div className="flex justify-between text-sm text-ink-soft">
-              <span>Subtotal</span>
-              <span>{formatMoney(invoice.totalAmount)}</span>
-            </div>
-            <div className="flex justify-between font-semibold text-base border-t border-rule pt-2">
-              <span>Total</span>
-              <span className="text-ink">{formatMoney(invoice.totalAmount)}</span>
-            </div>
+            </Ledger>
           </div>
-        </div>
+        </aside>
 
-        {/* Notes */}
-        {invoice.notes && (
-          <div className="border-t border-rule pt-6">
-            <p className="text-xs font-medium text-ink-soft uppercase tracking-wide mb-1.5">Notes</p>
-            <p className="text-sm text-ink-soft whitespace-pre-line">{invoice.notes}</p>
-          </div>
-        )}
+        {/* The document. White rather than `paper`: it is a sheet lying on
+            the page, which is what the shadow says too. */}
+        <article className="relative min-w-0 flex-1 overflow-hidden rounded-md bg-white px-5 py-8 shadow-[0_1px_0_var(--color-rule),0_30px_60px_-36px_rgba(27,37,80,.45)] sm:px-[52px] sm:py-12">
+          <InvoiceDocument invoice={invoice} />
+        </article>
       </div>
+
+      {confirmDelete && (
+        <ConfirmDialog
+          title="Delete invoice"
+          message={`Delete ${invoice.invoiceNumber}? This can't be undone.`}
+          busy={deleting}
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={handleDelete}
+        />
+      )}
     </div>
   );
 }

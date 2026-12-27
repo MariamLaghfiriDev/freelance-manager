@@ -1,4 +1,10 @@
 import { Project, ProjectStatus } from './project.entity';
+import {
+  countByStatus,
+  toCount,
+  type StatusCountRow as Row,
+  type StatusCounts as Counts,
+} from '../common/utils/status-counts';
 
 /**
  * The numbers the projects list shows beside each project (roadmap 4.5):
@@ -21,19 +27,10 @@ export interface TaskCountRow {
   done: string | number | null;
 }
 
-/** One `GROUP BY status` row. */
-export interface StatusCountRow {
-  status: ProjectStatus;
-  count: string | number | null;
-}
-
-/** Every status the tabs show, plus the "all" they add up to. */
-export type StatusCounts = Record<ProjectStatus | 'all', number>;
-
-function toNumber(value: string | number | null | undefined): number {
-  const n = typeof value === 'number' ? value : parseInt(value ?? '0', 10);
-  return Number.isFinite(n) ? n : 0;
-}
+/** One `GROUP BY status` row, and the shape the tabs read (4.8 shares both
+ *  with the invoices list through common/utils/status-counts). */
+export type StatusCountRow = Row<ProjectStatus>;
+export type StatusCounts = Counts<ProjectStatus>;
 
 export function taskCountMap(
   rows: TaskCountRow[],
@@ -41,7 +38,7 @@ export function taskCountMap(
   return new Map(
     rows.map((r) => [
       r.projectId,
-      { done: toNumber(r.done), total: toNumber(r.total) },
+      { done: toCount(r.done), total: toCount(r.total) },
     ]),
   );
 }
@@ -61,21 +58,7 @@ export function buildProjectRows(
   });
 }
 
-/**
- * The tab counts. Every status is present even at zero — a tab that
- * disappears when it empties is worse than one reading 0 — and `all` is the
- * total, so the tabs never have to add up the others themselves.
- */
+/** The tab counts for the projects list. */
 export function buildStatusCounts(rows: StatusCountRow[]): StatusCounts {
-  const counts = Object.values(ProjectStatus).reduce(
-    (acc, status) => ({ ...acc, [status]: 0 }),
-    {} as StatusCounts,
-  );
-  counts.all = 0;
-  for (const row of rows) {
-    const n = toNumber(row.count);
-    counts[row.status] = n;
-    counts.all += n;
-  }
-  return counts;
+  return countByStatus(Object.values(ProjectStatus), rows);
 }

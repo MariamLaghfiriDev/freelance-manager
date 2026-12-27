@@ -10,7 +10,7 @@
  * Playwright suite (also at 390px); for now it is the 2.6 browser check.
  */
 import { createRequire } from "node:module";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -282,6 +282,15 @@ const logExpenseButton = (p) =>
   p.getByRole("button", { name: /^Log expense$/ }).first();
 
 /**
+ * The "New invoice" link in the page header.
+ *
+ * The empty state offers one too, by the same name and deliberately so, and
+ * both are on screen when an account has no invoices yet. The header's comes
+ * first in the DOM.
+ */
+const newInvoiceLink = (p) => p.getByRole("link", { name: /^New invoice$/ }).first();
+
+/**
  * The "New project" button in the page header.
  *
  * The empty state offers one too, by the same name and deliberately so, and
@@ -302,6 +311,16 @@ function sessionToken() {
   );
   if (!item) throw new Error("no token in the saved session");
   return item.value;
+}
+
+async function apiGet(path) {
+  const res = await fetch(`${API}${path}`, {
+    headers: { Authorization: `Bearer ${sessionToken()}` },
+  });
+  if (!res.ok) {
+    throw new Error(`GET ${path} answered ${res.status}: ${await res.text()}`);
+  }
+  return res.json();
 }
 
 async function apiPost(path, body) {
@@ -351,6 +370,29 @@ async function fillInvoiceLines(page, lines) {
 
 /** The running total under the lines, as the editor writes it. */
 const liveTotal = (page) => page.locator("output").first().innerText();
+
+/**
+ * The Paid stamps actually drawn on the invoice document, as their
+ * transforms. There are two in the markup — the angled one beside the total
+ * from `sm` up, and the phone's under the notes — and exactly one of them
+ * is ever on screen. Scoped to the document, so the status pill in the page
+ * header (also the word "Paid") is not mistaken for a stamp.
+ */
+function stampsOn(page) {
+  return page
+    .locator("article")
+    .getByText("Paid", { exact: true })
+    .evaluateAll((els) =>
+      els
+        .filter((el) => el.getBoundingClientRect().height > 0)
+        // Tailwind v4 writes `rotate: -12deg`, the standalone property, so
+        // `transform` is still "none" on a rotated element.
+        .map((el) => {
+          const s = getComputedStyle(el);
+          return s.rotate !== "none" ? s.rotate : s.transform;
+        }),
+    );
+}
 
 /** The invoice number on an invoice page, once it has loaded. */
 async function invoiceNumberOn(page) {
@@ -658,7 +700,7 @@ await step(page, "create an invoice for the project", async () => {
   // /invoices/new, and saving lands on the invoice itself.
   await openPage(page, `${WEB}/invoices`);
   await dismissToasts(page);
-  await page.getByRole("link", { name: /^New invoice$/ }).click();
+  await newInvoiceLink(page).click();
   await page.waitForURL(/\/invoices\/new$/, { timeout: 10000 });
   await chooseOption(page.getByLabel("Client *", { exact: true }), clientName);
   await chooseOption(page.getByLabel("Project", { exact: true }), projectTitle);
@@ -1859,6 +1901,270 @@ await step(page, "leaving the editor with unsaved changes asks first", async () 
 });
 await dismissToasts(page);
 
+// ---------------------------------------------------------------- 4.8
+// The invoices ledger, the invoice page with the other invoices beside it,
+// and the print view on A4.
+
+/** The invoice the print step prints, filled in by the step before it. */
+let paidInvoicePath = null;
+
+await step(page, "invoices: tab counts, the rows they promise and an overdue due date", async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // An invoice that is already late. Sent with a due date nine days gone:
+  // the API turns it overdue the next time the list is read.
+  const { id: clientId } = (await apiGet("/clients")).data.find(
+    (c) => c.fullName === clientName,
+  ) ?? {};
+  if (!clientId) throw new Error(`the run's client "${clientName}" is gone`);
+  const past = new Date(Date.now() - 9 * 86400000).toISOString().slice(0, 10);
+  const late = await apiPost("/invoices", {
+    clientId,
+    dueDate: past,
+    status: "sent",
+    items: [{ description: "Late work", quantity: 1, unitPrice: 180 }],
+  });
+
+  await openPage(page, `${WEB}/invoices`);
+  await dismissToasts(page);
+  await hideDevOverlay(page);
+
+  // Every tab says how many it holds, and All is the sum of the others.
+  const labels = await page.getByRole("tab").allInnerTexts();
+  if (labels.length !== 5) throw new Error(`${labels.length} tabs, expected 5`);
+  const countOf = (text) => {
+    const m = text.replace(/\s+/g, " ").match(/(\d+)\s*$/);
+    if (!m) throw new Error(`tab "${text}" shows no count`);
+    return Number(m[1]);
+  };
+  const counts = Object.fromEntries(
+    labels.map((t) => [t.replace(/\s*\d+\s*$/, "").trim(), countOf(t)]),
+  );
+  const summed = counts.Draft + counts.Sent + counts.Paid + counts.Overdue;
+  if (counts.All !== summed) {
+    throw new Error(`All says ${counts.All} but the other tabs add to ${summed}`);
+  }
+  if (counts.Overdue < 1) throw new Error("the late invoice was not counted as overdue");
+
+  // And the count on a tab is the number of rows it actually shows.
+  // `a.ledger-row`, not every /invoices/ link: "New invoice" points at
+  // /invoices/new and would be counted as a sixth invoice.
+  const rowCount = () => page.locator('a.ledger-row[href^="/invoices/"]').count();
+  const onAll = await rowCount();
+  if (onAll !== Math.min(counts.All, 20)) {
+    throw new Error(`All shows ${onAll} rows for a count of ${counts.All}`);
+  }
+  for (const tab of ["Overdue", "Paid", "Draft"]) {
+    await page.getByRole("tab", { name: new RegExp(`^${tab}`) }).click();
+    await page.waitForTimeout(700);
+    const shown = await rowCount();
+    if (shown !== Math.min(counts[tab], 20)) {
+      throw new Error(`${tab} shows ${shown} rows for a count of ${counts[tab]}`);
+    }
+    // An empty tab says so rather than showing nothing at all.
+    if (counts[tab] === 0) {
+      const body = await page.evaluate(() => document.body.innerText);
+      if (!new RegExp(`No ${tab.toLowerCase()} invoices`, "i").test(body)) {
+        throw new Error(`the empty ${tab} tab says nothing`);
+      }
+    }
+  }
+  await page.getByRole("tab", { name: /^All/ }).click();
+  await page.waitForTimeout(700);
+
+  // The late invoice's due date is in the due colour; a draft's is not.
+  const dueCell = (number) =>
+    page
+      .locator('a[href^="/invoices/"]', { hasText: number })
+      .first()
+      .locator("span.num")
+      .filter({ hasText: /\d{1,2} [A-Za-z]{3} \d{4}/ })
+      .first();
+  const lateColour = await dueCell(late.invoiceNumber).evaluate(
+    (el) => getComputedStyle(el).color,
+  );
+  // --color-due is #9a4512.
+  if (lateColour !== "rgb(154, 69, 18)") {
+    throw new Error(`the overdue invoice's due date is ${lateColour}, not the due colour`);
+  }
+  // Rows are links and nothing else: no View / Edit / Delete, and no
+  // shouted column headings either.
+  const rowButtons = await page.locator('a[href^="/invoices/"] button').count();
+  if (rowButtons) throw new Error(`${rowButtons} button(s) inside a row link`);
+  const headings = (
+    await page.locator(".ledger-row[aria-hidden='true']").first().innerText()
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+  if (headings !== "Invoice Project Due Amount Status") {
+    throw new Error(`the column labels read "${headings}"`);
+  }
+  if (headings === headings.toUpperCase()) {
+    throw new Error("the column labels are still shouted in capitals");
+  }
+
+  for (const [name, w, h] of [["desktop", 1440, 900], ["mobile", 390, 844]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(300);
+    await hideDevOverlay(page);
+    await page.screenshot({ path: join(SHOTS, `invoices-${name}.png`), fullPage: true });
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (width > w) throw new Error(`${name}: scrollWidth ${width} wider than ${w}`);
+    // On a phone the list keeps the number, the client, the amount and the
+    // status — the headings and the columns they label are gone.
+    if (w === 390) {
+      const visibleHeadings = await page
+        .locator(".ledger-row[aria-hidden='true']:visible")
+        .count();
+      if (visibleHeadings) throw new Error("the column labels are still on screen at 390px");
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  return `tabs ${JSON.stringify(counts)}, All = the others, every tab's rows match its count, ${late.invoiceNumber} overdue in the due colour`;
+});
+await dismissToasts(page);
+
+await step(page, "the invoice page: the others beside it, and a Paid stamp once paid", async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { path: draftPath, number } = await createInvoice(page, {
+    client: clientName,
+    dueDate: "2027-01-31",
+    lines: [{ description: "Stamp me", quantity: 1, unitPrice: "640" }],
+  });
+  paidInvoicePath = draftPath;
+  await dismissToasts(page);
+  await hideDevOverlay(page);
+
+  // The list beside the invoice knows which one you are looking at, and a
+  // row in it is a way to another.
+  const aside = page.locator('aside[aria-label="Your invoices"]');
+  if (!(await aside.isVisible())) throw new Error("no invoice list beside the invoice at 1440px");
+  const currentRow = aside.locator('a[aria-current="page"]');
+  if ((await currentRow.count()) !== 1) {
+    throw new Error(`${await currentRow.count()} rows marked as the current one`);
+  }
+  if (!(await currentRow.innerText()).includes(number)) {
+    throw new Error("the marked row is not this invoice");
+  }
+  const neighbour = aside.locator('a[href^="/invoices/"]:not([aria-current="page"])').first();
+  const neighbourHref = await neighbour.getAttribute("href");
+  await neighbour.click();
+  await page.waitForURL(`**${neighbourHref}`, { timeout: 10000 });
+  await openPage(page, `${WEB}${draftPath}`);
+  await dismissToasts(page);
+
+  // Draft -> sent -> paid, each offered only where it makes sense.
+  if (await page.getByRole("button", { name: /^Mark as paid$/ }).count()) {
+    throw new Error("a draft invoice offers 'Mark as paid'");
+  }
+  await page.getByRole("button", { name: /^Mark as sent$/ }).click();
+  if (!/marked as sent/i.test(await toast(page))) throw new Error("no 'marked as sent' toast");
+  await dismissToasts(page);
+  await page.getByRole("button", { name: /^Mark as paid$/ }).click();
+  if (!/marked as paid/i.test(await toast(page))) throw new Error("no 'marked as paid' toast");
+  await dismissToasts(page);
+  if (await page.getByRole("button", { name: /^Mark as (sent|paid)$/ }).count()) {
+    throw new Error("a paid invoice still offers a status button");
+  }
+
+  // The stamp, on the document itself rather than in the page header. Only
+  // one of the two is ever on screen — the angled one beside the total, or
+  // the phone's at the foot of the invoice — so count what is drawn.
+  const stamps = await stampsOn(page);
+  if (stamps.length !== 1) {
+    throw new Error(`${stamps.length} Paid stamps on the document, expected 1`);
+  }
+  if (!/deg|matrix/.test(stamps[0])) {
+    throw new Error(`the stamp is not angled: ${stamps[0]}`);
+  }
+  const body = await page.evaluate(() => document.body.innerText);
+  if (!body.includes("640.00 MAD")) throw new Error("the paid invoice lost its total");
+
+  await page.screenshot({ path: join(SHOTS, "invoice-desktop.png"), fullPage: true });
+
+  // On a phone: no list beside it, a back link instead, and the stamp still
+  // somewhere on the document.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPage(page, `${WEB}${draftPath}`);
+  await dismissToasts(page);
+  await hideDevOverlay(page);
+  if (await page.locator('aside[aria-label="Your invoices"]').isVisible()) {
+    throw new Error("the invoice list is still beside the invoice at 390px");
+  }
+  const back = page.getByRole("link", { name: /^Invoices$/ }).first();
+  if (!(await back.isVisible())) throw new Error("no back link on the phone layout");
+  if ((await stampsOn(page)).length !== 1) throw new Error("no Paid stamp at 390px");
+  await page.screenshot({ path: join(SHOTS, "invoice-mobile.png"), fullPage: true });
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  if (width > 390) throw new Error(`the invoice page is ${width}px wide at 390px`);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  return `${number}: list beside it with the current row marked, draft -> sent -> paid, stamped, 390px wide ${width}`;
+});
+await dismissToasts(page);
+
+await step(page, "the print view is the invoice alone, and prints without its buttons", async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openPage(page, `${WEB}${paidInvoicePath}/print`);
+  await dismissToasts(page);
+  await hideDevOverlay(page);
+
+  // No app around it: the route is outside the (dashboard) group, so there
+  // is no top bar and no tab bar even on screen.
+  const navs = await page.locator("nav").count();
+  if (navs) throw new Error(`${navs} nav(s) on the print view`);
+  const screenText = await page.evaluate(() => document.body.innerText);
+  if (/Sign out/.test(screenText)) throw new Error("the print view carries the app's top bar");
+  if (!/Print or save as PDF/.test(screenText)) {
+    throw new Error("the print view has no 'Print or save as PDF' button");
+  }
+  await page.screenshot({ path: join(SHOTS, "invoice-print-desktop.png"), fullPage: true });
+
+  // In print media the buttons are gone and the invoice is all that is left.
+  await page.emulateMedia({ media: "print" });
+  const onPaper = await page.evaluate(() => {
+    const shown = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    };
+    return {
+      controls: [...document.querySelectorAll("button, a")].filter(shown).length,
+      navs: [...document.querySelectorAll("nav")].filter(shown).length,
+      text: document.body.innerText.replace(/\s+/g, " "),
+    };
+  });
+  if (onPaper.controls || onPaper.navs) {
+    throw new Error(`${onPaper.controls} button(s) and ${onPaper.navs} nav(s) would print`);
+  }
+  if (!onPaper.text.includes("640.00 MAD") || !/Freelance Manager/.test(onPaper.text)) {
+    throw new Error(`the printed page lost the invoice: "${onPaper.text.slice(0, 120)}"`);
+  }
+
+  // And it fits on one A4 page.
+  let pdfNote = "PDF skipped (--headed)";
+  if (!HEADED) {
+    const pdf = await page.pdf({ format: "A4", printBackground: true });
+    writeFileSync(join(SHOTS, "invoice.pdf"), pdf);
+    const pages = (pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+    if (pages !== 1) throw new Error(`a normal invoice printed on ${pages} pages`);
+    pdfNote = `PDF ${Math.round(pdf.length / 1024)}KB on 1 A4 page`;
+  }
+  await page.emulateMedia({ media: "screen" });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPage(page, `${WEB}${paidInvoicePath}/print`);
+  await dismissToasts(page);
+  await hideDevOverlay(page);
+  await page.screenshot({ path: join(SHOTS, "invoice-print-mobile.png"), fullPage: true });
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  if (width > 390) throw new Error(`the print view is ${width}px wide at 390px`);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  return `no nav on screen or paper, nothing clickable in print media, ${pdfNote}, 390px wide ${width}`;
+});
+await dismissToasts(page);
+
 // ---------------------------------------------------------------- 4.5
 // The projects ledger: tabs that count what they hold, progress per row, a
 // deadline that has passed shown in the due colour, and a client's page
@@ -2157,9 +2463,11 @@ await step(page, "a neutral status pill is visible wherever it appears", async (
   // Scope each lookup: "Draft" and "To do" are filter tabs and <option>s on
   // these pages too, and a tab is not the thing under test.
   const places = [
-    ["invoices list", `${WEB}/invoices`, "table", "Draft"],
+    ["invoices list", `${WEB}/invoices`, 'a.ledger-row[href^="/invoices/"]', "Draft"],
     ["dashboard", `${WEB}/dashboard`, "section:has-text('Recent invoices')", "Draft"],
-    ["project tasks", `${WEB}${projectPath}`, "table", "To do"],
+    // Not the project's tasks: 4.6 replaced their status pill with a tick
+    // box, so there is no neutral pill left on that page to check.
+    ["projects list", `${WEB}/projects`, 'a.ledger-row[href^="/projects/"]', "Pending"],
   ];
 
   const seen = [];

@@ -324,6 +324,54 @@ check("another user's projectId on /invoices -> 404", r.status === 404, r);
 r = await call('GET', `/invoices?projectId=${projSum}&status=paid`, null, tokA);
 check('projectId and status filter together', rows(r.data).length === 1 && rows(r.data)[0].status === 'paid', rows(r.data));
 
+// --- Invoices list: the status tab counts (4.8)
+// The tabs need a number for every status, including the empty ones, counted
+// over the same client/project the page is about but never over the status
+// filter the tabs themselves set.
+r = await call('POST', '/clients', { fullName: 'Tab Counts Client' }, tokA);
+const clientIC = r.data?.id;
+check('create a client for the invoice tab counts', r.status === 201, r);
+r = await call('POST', '/projects', { title: 'Tab Counts Project', clientId: clientIC }, tokA);
+const projIC = r.data?.id;
+check('create a project for the invoice tab counts', r.status === 201, r);
+
+const icLine = [{ description: 'Work', quantity: 1, unitPrice: 100 }];
+const makeInvoice = (fields) => call('POST', '/invoices', { clientId: clientIC, dueDate: due, items: icLine, ...fields }, tokA);
+await makeInvoice({ projectId: projIC });                                  // draft, on the project
+await makeInvoice({});                                                     // draft, no project
+await makeInvoice({ projectId: projIC, status: 'sent' });                  // sent
+await makeInvoice({ projectId: projIC, status: 'paid' });                  // paid
+r = await makeInvoice({ projectId: projIC, status: 'sent', dueDate: yesterday }); // becomes overdue
+check('five invoices across every status', r.status === 201, r);
+
+r = await call('GET', `/invoices?clientId=${clientIC}`, null, tokA);
+check('the invoices list answers with statusCounts', !!r.data?.statusCounts, r.data);
+const sameCounts = (counts, want) => !!counts
+  && Object.keys(want).length === Object.keys(counts).length
+  && Object.entries(want).every(([k, v]) => counts[k] === v);
+check('statusCounts covers every tab, including the empty ones', sameCounts(r.data?.statusCounts, { draft: 2, sent: 1, paid: 1, overdue: 1, all: 5 }), r.data?.statusCounts);
+check('a sent invoice past its due date is counted as overdue, not sent', r.data?.statusCounts?.overdue === 1 && r.data?.statusCounts?.sent === 1, r.data?.statusCounts);
+check('statusCounts.all matches the rows the All tab lists', r.data?.statusCounts?.all === r.data?.total && rows(r.data).length === 5, r.data);
+check('every count is a number, not text', Object.values(r.data?.statusCounts ?? {}).every((n) => typeof n === 'number'), r.data?.statusCounts);
+
+r = await call('GET', `/invoices?clientId=${clientIC}&status=paid`, null, tokA);
+check('the tab counts ignore the status filter', r.data?.statusCounts?.all === 5 && r.data?.statusCounts?.draft === 2, r.data?.statusCounts);
+check('but the rows do not', rows(r.data).length === 1 && rows(r.data)[0].status === 'paid', rows(r.data));
+
+r = await call('GET', `/invoices?projectId=${projIC}`, null, tokA);
+check('the tab counts respect projectId', sameCounts(r.data?.statusCounts, { draft: 1, sent: 1, paid: 1, overdue: 1, all: 4 }), r.data?.statusCounts);
+r = await call('GET', '/invoices', null, tokA);
+check('an unfiltered list counts every invoice', r.data?.statusCounts?.all === r.data?.total && r.data.statusCounts.all >= 5, r.data?.statusCounts);
+
+// The counts are per user: B's tabs must not know about A's invoices.
+r = await call('GET', '/invoices', null, tokB);
+check("another user's tab counts only count their own invoices", r.data?.statusCounts?.all === r.data?.total && r.data.statusCounts.all < 5, r.data?.statusCounts);
+r = await call('GET', `/invoices?clientId=${clientIC}`, null, tokB);
+check("another user's clientId on the invoices list -> 404, never counts", r.status === 404, r);
+r = await call('GET', `/invoices?projectId=${projIC}`, null, tokB);
+check("another user's projectId on the invoices list -> 404, never counts", r.status === 404, r);
+await call('DELETE', `/clients/${clientIC}`, null, tokA);
+
 // --- Clients list: search, project count and "still owed" (4.4)
 const searchCompany = `Atlas Industries ${stamp}`;
 r = await call('POST', '/clients', { fullName: 'Salma Bennani', company: searchCompany, email: `salma${stamp}@atlas.ma` }, tokA);

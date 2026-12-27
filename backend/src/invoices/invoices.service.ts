@@ -15,6 +15,16 @@ import { ProjectsService } from '../projects/projects.service';
 import { roundMoney } from '../common/utils/money';
 import { PaginatedResult } from '../common/dto/pagination.dto';
 import { InvoiceListQueryDto } from '../common/dto/list-query.dto';
+import {
+  buildStatusCounts,
+  type InvoiceStatusCountRow,
+  type InvoiceStatusCounts,
+} from './invoice-rows';
+
+/** The list answers with the tab counts alongside the page of rows (4.8). */
+export interface InvoiceListResult extends PaginatedResult<Invoice> {
+  statusCounts: InvoiceStatusCounts;
+}
 
 @Injectable()
 export class InvoicesService {
@@ -124,35 +134,70 @@ export class InvoicesService {
   }
 
   /**
-   * One page of invoices, optionally for a single client (roadmap 4.5).
+   * One page of invoices, optionally for a single client or project
+   * (roadmap 4.5 and 4.6), plus the count per status for the tabs (4.8).
    *
    * The client and the project are checked before anything is read: each
    * service answers 404 for another user's record, so their id can never
    * select rows here.
+   *
+   * As on the projects list, the tab counts ignore `status` — a tab has to
+   * show what it would contain, not what the current tab contains — but they
+   * do respect `clientId` and `projectId`, because that is which invoices
+   * the page is about. `refreshOverdue` runs before both, so a sent invoice
+   * past its due date is counted under Overdue and not under Sent.
    */
   async findAll(
     userId: string,
     query: InvoiceListQueryDto,
-  ): Promise<PaginatedResult<Invoice>> {
+  ): Promise<InvoiceListResult> {
     const { page = 1, limit = 20, status, clientId, projectId } = query;
     // Both are checked before anything is read: each answers 404 for another
     // user's record, so their id can never select rows here.
     if (clientId) await this.clientsService.findOne(userId, clientId);
     if (projectId) await this.projectsService.findOne(userId, projectId);
     await this.refreshOverdue(userId);
-    const [data, total] = await this.invoicesRepository.findAndCount({
-      where: {
-        userId,
-        ...(status ? { status } : {}),
-        ...(clientId ? { clientId } : {}),
-        ...(projectId ? { projectId } : {}),
-      },
-      relations: ['client', 'project', 'items'],
-      order: { createdAt: 'DESC' },
-      skip: (page - 1) * limit,
-      take: limit,
-    });
-    return { data, total, page, limit, totalPages: Math.ceil(total / limit) };
+
+    const scope = {
+      userId,
+      ...(clientId ? { clientId } : {}),
+      ...(projectId ? { projectId } : {}),
+    };
+    const [[data, total], statusRows] = await Promise.all([
+      this.invoicesRepository.findAndCount({
+        where: { ...scope, ...(status ? { status } : {}) },
+        relations: ['client', 'project', 'items'],
+        order: { createdAt: 'DESC' },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.statusCounts(userId, clientId, projectId),
+    ]);
+
+    return {
+      data,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+      statusCounts: buildStatusCounts(statusRows),
+    };
+  }
+
+  /** How many invoices this user has in each status, for the tabs. */
+  private statusCounts(
+    userId: string,
+    clientId?: string,
+    projectId?: string,
+  ): Promise<InvoiceStatusCountRow[]> {
+    const qb = this.invoicesRepository
+      .createQueryBuilder('invoice')
+      .select('invoice.status', 'status')
+      .addSelect('COUNT(*)', 'count')
+      .where('invoice.userId = :userId', { userId });
+    if (clientId) qb.andWhere('invoice.clientId = :clientId', { clientId });
+    if (projectId) qb.andWhere('invoice.projectId = :projectId', { projectId });
+    return qb.groupBy('invoice.status').getRawMany<InvoiceStatusCountRow>();
   }
 
   async findOne(userId: string, id: string): Promise<Invoice> {
