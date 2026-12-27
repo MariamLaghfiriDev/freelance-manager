@@ -60,7 +60,7 @@ check('register A', r.status === 201 && r.data.token, r);
 const tokA = r.data.token;
 const emailB = `bob${stamp}@test.com`;
 r = await call('POST', '/auth/register', { fullName: 'Bob', email: emailB, password: 'secret123' });
-const tokB = r.data.token;
+let tokB = r.data.token; // replaced after B's password change below
 check('register B', !!tokB, r);
 r = await call('POST', '/auth/register', { fullName: 'Alice2', email: emailA.toUpperCase(), password: 'secret123' });
 check('duplicate email with different case is rejected (409)', r.status === 409, r);
@@ -79,7 +79,8 @@ check('GET /auth/me does not leak the password hash', !('password' in (r.data ??
 r = await call('GET', '/auth/me');
 check('GET /auth/me without a token -> 401', r.status === 401, r);
 r = await call('PATCH', '/users/me', { fullName: '  Bob Builder  ' }, tokB);
-check('PATCH /users/me renames (trimmed), only that user', r.status === 200 && r.data?.fullName === 'Bob Builder' && r.data?.email === emailB, r);
+check('PATCH /users/me renames (trimmed), only that user', r.status === 200 && r.data?.user?.fullName === 'Bob Builder' && r.data?.user?.email === emailB, r);
+check('a rename returns no new token', r.status === 200 && !('token' in (r.data ?? {})), r.data);
 r = await call('GET', '/auth/me', null, tokA);
 check("renaming B leaves A's name alone", r.data?.fullName === 'Alice', r.data);
 r = await call('PATCH', '/users/me', { fullName: null }, tokB);
@@ -94,10 +95,24 @@ r = await call('PATCH', '/users/me', { currentPassword: 'wrong-one', newPassword
 check('a wrong current password -> 400 (not 401, which signs the user out)', r.status === 400, r);
 r = await call('PATCH', '/users/me', { currentPassword: 'secret123', newPassword: 'brand-new-1' }, tokB);
 check('change password with the right current one', r.status === 200 && !JSON.stringify(r.data).includes('$2b$'), r);
+const newTokB = r.data?.token;
+check('a password change returns a new token', typeof newTokB === 'string' && newTokB !== tokB, r.data);
+r = await call('GET', '/auth/me', null, tokB);
+check('the token from before the change now gets 401', r.status === 401, r);
+r = await call('GET', '/clients', null, tokB);
+check('...on every protected route', r.status === 401, r);
+r = await call('GET', '/auth/me', null, newTokB);
+check('the new token keeps this session working', r.status === 200 && r.data?.email === emailB, r);
+r = await call('GET', '/auth/me', null, tokA);
+check("B's password change leaves A's session alone", r.status === 200, r);
+tokB = newTokB;
 r = await call('POST', '/auth/login', { email: emailB, password: 'secret123' });
 check('the old password no longer signs in', r.status === 401, r);
 r = await call('POST', '/auth/login', { email: emailB, password: 'brand-new-1' });
 check('the new password signs in', r.status === 201 && r.data?.token && r.data?.user?.fullName === 'Bob Builder', r);
+const loginTokB = r.data?.token;
+r = await call('GET', '/auth/me', null, loginTokB);
+check('a token from signing in after the change works', r.status === 200, r);
 
 // --- Clients
 r = await call('POST', '/clients', { fullName: 'Acme Corp', email: 'acme@x.com', company: 'Acme' }, tokA);

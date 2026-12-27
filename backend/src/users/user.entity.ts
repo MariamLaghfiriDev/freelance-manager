@@ -21,6 +21,11 @@ export class User {
   @Column()
   fullName: string;
 
+  // Set on every password change. Tokens signed before it are refused by
+  // JwtStrategy, so a change signs out every other session (roadmap 5.1).
+  @Column({ type: 'timestamptz', nullable: true })
+  passwordChangedAt: Date | null;
+
   @CreateDateColumn()
   createdAt: Date;
 

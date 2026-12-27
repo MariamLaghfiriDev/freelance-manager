@@ -4,10 +4,7 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { UsersService } from '../users/users.service';
 
-interface JwtPayload {
-  sub: string;
-  email: string;
-}
+import { JwtPayload, signedBeforePasswordChange } from './token';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -26,6 +23,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     const user = await this.usersService.findById(payload.sub);
     // Token is valid but the account was deleted.
     if (!user) throw new UnauthorizedException();
+    // Signed before the last password change: that session is over.
+    if (signedBeforePasswordChange(payload, user.passwordChangedAt)) {
+      throw new UnauthorizedException();
+    }
     return user;
   }
 }

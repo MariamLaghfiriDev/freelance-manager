@@ -66,6 +66,7 @@ export class UsersService {
       const ok = await bcrypt.compare(dto.currentPassword, user.password);
       if (!ok) throw new BadRequestException('Current password is incorrect');
       user.password = await bcrypt.hash(dto.newPassword, BCRYPT_ROUNDS);
+      user.passwordChangedAt = new Date();
     }
     if (dto.fullName !== undefined) user.fullName = dto.fullName;
 

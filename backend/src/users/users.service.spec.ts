@@ -48,10 +48,12 @@ describe('UsersService', () => {
       const user = await service.updateMe('u1', { fullName: 'Alice B' });
       expect(user.fullName).toBe('Alice B');
       expect(user.password).toBe(before);
+      expect(user.passwordChangedAt).toBeUndefined();
       expect(qb.where).toHaveBeenCalledWith('user.id = :id', { id: 'u1' });
     });
 
     it('changes the password when the current one is right', async () => {
+      const before = Date.now();
       const user = await service.updateMe('u1', {
         currentPassword: 'old-secret',
         newPassword: 'new-secret',
@@ -62,6 +64,7 @@ describe('UsersService', () => {
       await expect(bcrypt.compare('old-secret', user.password)).resolves.toBe(
         false,
       );
+      expect(user.passwordChangedAt.getTime()).toBeGreaterThanOrEqual(before);
     });
 
     it('refuses a wrong current password with a 400 and saves nothing', async () => {
