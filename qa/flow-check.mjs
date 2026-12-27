@@ -24,9 +24,10 @@ const SHOTS = join(dirname(fileURLToPath(import.meta.url)), "screenshots");
 mkdirSync(SHOTS, { recursive: true });
 
 // Roadmap 3.2 raised the global limit to 120/min per route and kept a strict
-// limit on /auth/login and /auth/register. Only four steps go through the
-// sign-in form — signing in, signing out, a wrong password and the 429
-// message — and the 429 one runs last, because proving the limit works means
+// limit on /auth/login and /auth/register. Only five steps go through the
+// sign-in form — signing in, a wrong password, ?next=/projects (then signing
+// out), ?next=https://example.com, and the 429 message — and the 429 one
+// runs last, because proving the limit works means
 // spending it. Everything else reuses the session saved after the first
 // sign-in, so a run no longer queues up behind its own logins.
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -118,27 +119,25 @@ async function openPage(page, url) {
  * Sign in through the form. Only the steps that are about signing in use
  * this; everything else restores the saved session instead.
  */
-async function signIn(page, attempt = 0) {
-  await page.getByPlaceholder("you@example.com").fill(user.email);
-  await page.locator('input[type="password"]').fill(user.password);
+async function signIn(page, attempt = 0, to = /\/dashboard/) {
+  await field(page, "Email").fill(user.email);
+  await field(page, "Password").fill(user.password);
 
-  // Watch for both outcomes from the moment of the click: an error toast is
-  // gone again after 3s, so waiting for the URL first and asking afterwards
-  // finds nothing to explain the failure.
+  // Watch for both outcomes from the moment of the click, so a failure is
+  // explained by what the form said rather than by a bare URL timeout.
   const landed = page
-    .waitForURL(/\/dashboard/, { timeout: 15000 })
+    .waitForURL(to, { timeout: 15000 })
     .then(() => "landed", () => "timeout");
-  const errored = page
-    .locator('[role="status"]')
-    .first()
+  const errored = formAlertLocator(page)
+    .filter({ hasText: /\S/ })
     .waitFor({ state: "visible", timeout: 15000 })
-    .then(() => "toast", () => "none");
+    .then(() => "alert", () => "none");
 
-  await page.getByRole("button", { name: /sign in/i }).click();
+  await page.getByRole("button", { name: /^sign in$/i }).click();
   const outcome = await Promise.race([landed, errored]);
   if (outcome === "landed") return;
 
-  const msg = outcome === "toast" ? await toast(page) : "";
+  const msg = outcome === "alert" ? await formAlert(page) : "";
   // The suite spends the sign-in budget only in the last step, so being
   // throttled here means a previous run finished moments ago. Wait once, in
   // 5s steps rather than a flat minute, and say so.
@@ -163,12 +162,12 @@ async function signIn(page, attempt = 0) {
       if (probe && probe.status !== 429) break;
     }
     console.log(" clear)");
-    await page.goto(`${WEB}/login`, { waitUntil: "networkidle" });
-    return signIn(page, attempt + 1);
+    await page.goto(page.url(), { waitUntil: "networkidle" });
+    return signIn(page, attempt + 1, to);
   }
   // Not rate limited: let the URL wait report the real failure.
   if (await landed === "timeout") {
-    throw new Error(`sign-in stayed on ${new URL(page.url()).pathname}${msg ? ` — toast: "${msg}"` : ""}`);
+    throw new Error(`sign-in stayed on ${new URL(page.url()).pathname}${msg ? ` — form said: "${msg}"` : ""}`);
   }
 }
 
@@ -243,6 +242,42 @@ async function dismissToasts(page) {
   await page.evaluate(() => {
     document.querySelectorAll('[role="status"]').forEach((n) => n.remove());
   }).catch(() => {});
+}
+
+/**
+ * The sign-in and register forms' own error box (roadmap 4.9). Scoped to the
+ * form: Next's route announcer is a role="alert" too, in a shadow root that
+ * Playwright locators reach into.
+ */
+function formAlertLocator(page) {
+  return page.locator('form [role="alert"]');
+}
+
+/** The form's error text once there is some, or "" if none came. */
+async function formAlert(page, timeout = 6000) {
+  const box = formAlertLocator(page);
+  try {
+    await box.filter({ hasText: /\S/ }).waitFor({ state: "visible", timeout });
+    return (await box.innerText()).trim().replace(/\s+/g, " ");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * An auth form's input by its label. A required label reads "Email *", so an
+ * exact match finds nothing; match the start instead — which also keeps
+ * "Password" from meaning the "Show password" button.
+ */
+function field(page, label) {
+  return page.getByLabel(new RegExp(`^${label}\\b`));
+}
+
+/** Signed out for real: no cookie for proxy.ts, nothing in localStorage. */
+async function signOutHard(context, page) {
+  await context.clearCookies();
+  await page.goto(`${WEB}/login`, { waitUntil: "domcontentloaded" });
+  await page.evaluate(() => localStorage.clear());
 }
 
 /**
@@ -498,61 +533,243 @@ page.on("pageerror", (err) => consoleErrors.push(String(err.message ?? err)));
 
 console.log(`\nflow-check against ${WEB} (1440x900, browser: ${channelUsed})\n`);
 
+// ---------------------------------------------------------------- 4.9
+// Sign in and register. Nothing in this block before "sign in" signs in, so
+// it costs nothing on the 5/min sign-in budget; the whole suite still goes
+// through the form only four times before the last step (sign in, a wrong
+// password, ?next=/projects, ?next=https://example.com).
+
+/** Request counter for the register form: a rule it checks must not reach the API. */
+function countRequests(page, pattern) {
+  const seen = [];
+  const onRequest = (req) => { if (pattern.test(req.url())) seen.push(req.url()); };
+  page.on("request", onRequest);
+  return { seen, stop: () => page.off("request", onRequest) };
+}
+
+/** The error text that a field's aria-describedby points at, or "". */
+async function fieldError(page, label) {
+  return field(page, label).evaluate((el) => {
+    const ids = (el.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+    const texts = ids.map((id) => document.getElementById(id)?.textContent ?? "");
+    return el.getAttribute("aria-invalid") === "true" ? texts.join(" ").trim() : "";
+  });
+}
+
+await step(page, "register checks the RegisterDto rules before sending", async () => {
+  await page.goto(`${WEB}/register`, { waitUntil: "networkidle" });
+  const calls = countRequests(page, /\/auth\/register/);
+  try {
+    // Every field broken at once: empty name, an address with no domain, a
+    // 7-character password — one short of @MinLength(8).
+    await field(page, "Full name").fill("   ");
+    await field(page, "Email").fill("salma@atlas");
+    await field(page, "Password").fill("short12");
+    await page.getByRole("button", { name: /^create account$/i }).click();
+    await page.waitForTimeout(400);
+
+    const name = await fieldError(page, "Full name");
+    const email = await fieldError(page, "Email");
+    const password = await fieldError(page, "Password");
+    if (!/enter your name/i.test(name)) throw new Error(`name said "${name}"`);
+    if (!/email address like/i.test(email)) throw new Error(`email said "${email}"`);
+    if (!/at least 8 characters/i.test(password)) throw new Error(`password said "${password}"`);
+    const focused = await page.evaluate(() => document.activeElement?.getAttribute("autocomplete"));
+    if (focused !== "name") throw new Error(`focus went to ${focused}, not the first broken field`);
+
+    // @MaxLength on both ends: 121 name characters and a 73-character password.
+    await field(page, "Full name").fill("x".repeat(121));
+    await field(page, "Password").fill("p".repeat(73));
+    const longName = await fieldError(page, "Full name");
+    const longPassword = await fieldError(page, "Password");
+    if (!/120 characters or fewer/.test(longName)) throw new Error(`121-char name said "${longName}"`);
+    if (!/72 characters or fewer/.test(longPassword)) throw new Error(`73-char password said "${longPassword}"`);
+
+    // Fixing a field takes its message away as you type.
+    await field(page, "Full name").fill("Salma");
+    if (await fieldError(page, "Full name")) throw new Error("the name error stayed after fixing it");
+
+    if (calls.seen.length) throw new Error(`${calls.seen.length} request(s) reached /auth/register`);
+    if (await formAlert(page, 300)) throw new Error("a broken rule went to the form alert, not its field");
+    return `name "${name}", email "${email}", password "${password}", max lengths too; 0 requests sent`;
+  } finally {
+    calls.stop();
+  }
+});
+
 await step(page, "register a new account", async () => {
   await page.goto(`${WEB}/register`, { waitUntil: "networkidle" });
-  await page.getByPlaceholder("John Doe").fill(user.name);
-  await page.getByPlaceholder("you@example.com").fill(user.email);
-  await page.getByPlaceholder("Min. 8 characters").fill(user.password);
-  await page.getByRole("button", { name: /create account/i }).click();
+  await field(page, "Full name").fill(user.name);
+  await field(page, "Email").fill(user.email);
+  await field(page, "Password").fill(user.password);
+  const button = page.getByRole("button", { name: /^create account$/i });
+  await button.click();
   const msg = await toast(page);
   await page.waitForURL(/\/login/, { timeout: 15000 });
   return `toast: "${msg || "(none)"}"`;
 });
 await dismissToasts(page);
 
+await step(page, "a taken email says so, with a Sign in link that works", async () => {
+  await page.goto(`${WEB}/register?next=%2Fprojects`, { waitUntil: "networkidle" });
+  await field(page, "Full name").fill(user.name);
+  await field(page, "Email").fill(user.email.toUpperCase());
+  await field(page, "Password").fill(user.password);
+  const button = page.getByRole("button", { name: /create account|creating account/i });
+  await button.click();
+
+  const msg = await formAlert(page);
+  if (msg !== "An account with this email already exists. Sign in") {
+    throw new Error(`the alert said "${msg || "(none)"}"`);
+  }
+  if (!(await button.isEnabled())) throw new Error("the button stayed disabled after the 409");
+  const link = formAlertLocator(page).getByRole("link", { name: "Sign in" });
+  await link.click();
+  await page.waitForURL(/\/login\?next=%2Fprojects$/, { timeout: 10000 });
+  const heading = await page.getByRole("heading", { level: 1 }).innerText();
+  if (heading !== "Sign in") throw new Error(`the link opened "${heading}"`);
+  return `role="alert": "${msg}" -> ${new URL(page.url()).pathname}${new URL(page.url()).search}, ?next kept`;
+}, { expected: /Failed to load resource.*409/i });
+
+await step(page, "Show password is a toggle button that reveals and hides", async () => {
+  await page.goto(`${WEB}/login`, { waitUntil: "networkidle" });
+  const input = field(page, "Password");
+  const toggle = page.getByRole("button", { name: "Show password" });
+  await input.fill("secret-123");
+
+  const before = { type: await input.getAttribute("type"), pressed: await toggle.getAttribute("aria-pressed") };
+  if (before.type !== "password" || before.pressed !== "false") throw new Error(`starts as ${JSON.stringify(before)}`);
+  if ((await toggle.getAttribute("type")) !== "button") throw new Error("the toggle would submit the form");
+
+  await toggle.click();
+  const on = { type: await input.getAttribute("type"), pressed: await toggle.getAttribute("aria-pressed") };
+  if (on.type !== "text" || on.pressed !== "true") throw new Error(`after one press: ${JSON.stringify(on)}`);
+  if ((await input.inputValue()) !== "secret-123") throw new Error("the value was lost");
+  if (new URL(page.url()).pathname !== "/login" || (await formAlert(page, 300))) throw new Error("pressing it submitted the form");
+
+  // And from the keyboard, like any button.
+  await toggle.focus();
+  await page.keyboard.press("Space");
+  const off = { type: await input.getAttribute("type"), pressed: await toggle.getAttribute("aria-pressed") };
+  if (off.type !== "password" || off.pressed !== "false") throw new Error(`after a second press: ${JSON.stringify(off)}`);
+
+  const autocomplete = await page.evaluate(() =>
+    [...document.querySelectorAll("form input")].map((i) => `${i.type}:${i.autocomplete}`).join(", "));
+  if (autocomplete !== "email:email, password:current-password") throw new Error(`sign-in fields: ${autocomplete}`);
+  await page.goto(`${WEB}/register`, { waitUntil: "networkidle" });
+  const reg = await page.evaluate(() =>
+    [...document.querySelectorAll("form input")].map((i) => `${i.type}:${i.autocomplete}`).join(", "));
+  if (reg !== "text:name, email:email, password:new-password") throw new Error(`register fields: ${reg}`);
+  return `password/false -> text/true -> password/false (click, then Space); ${autocomplete}; ${reg}`;
+});
+
+await step(page, "sign in and register fit 1440 and 390, the Logo links home", async () => {
+  const report = [];
+  for (const [name, path] of [["login", "/login"], ["register", "/register"]]) {
+    for (const [size, viewport] of [["desktop", { width: 1440, height: 900 }], ["mobile", { width: 390, height: 844 }]]) {
+      await page.setViewportSize(viewport);
+      await page.goto(`${WEB}${path}`, { waitUntil: "networkidle" });
+      // The longest the card gets: every field showing its message.
+      if (size === "mobile") {
+        await page.getByRole("button", { name: /^(sign in|create account)$/i }).click();
+        await page.waitForTimeout(200);
+      }
+      const fit = await page.evaluate(() => {
+        const card = document.querySelector("main section").getBoundingClientRect();
+        return {
+          scroll: document.documentElement.scrollWidth,
+          inner: window.innerWidth,
+          left: Math.round(card.left),
+          width: Math.round(card.width),
+        };
+      });
+      if (fit.scroll > fit.inner) throw new Error(`${path} at ${fit.inner}px is ${fit.scroll}px wide`);
+      if (size === "mobile" && (fit.left !== 16 || fit.width !== 358)) {
+        throw new Error(`${path} card at 390px: left ${fit.left}, width ${fit.width} (want 16, 358)`);
+      }
+      const toggle = await page.getByRole("button", { name: "Show password" }).boundingBox();
+      if (toggle.height < 44 || toggle.width < 44) throw new Error(`the toggle is ${toggle.width}x${toggle.height}`);
+      await page.screenshot({ path: join(SHOTS, `auth-${name}-${size}.png`), fullPage: true });
+      report.push(`${name} ${fit.inner}px: card ${fit.width}px`);
+    }
+    const logo = page.getByRole("link", { name: "Freelance Manager" });
+    if ((await logo.getAttribute("href")) !== "/") throw new Error(`the Logo links to ${await logo.getAttribute("href")}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  return report.join(", ") + "; 4 screenshots";
+});
+
 await step(page, "sign in", async () => {
-  await signIn(page);
+  await page.goto(`${WEB}/login`, { waitUntil: "networkidle" });
+  const button = page.getByRole("button", { name: /^sign in$/i });
+  // The button says what is happening and cannot be pressed twice: hold the
+  // answer back long enough to read it.
+  await page.route("**/auth/login", async (route) => {
+    await wait(600);
+    await route.continue();
+  });
+  await field(page, "Email").fill(user.email);
+  await field(page, "Password").fill(user.password);
+  await button.click();
+  const busy = page.getByRole("button", { name: "Signing in…" });
+  await busy.waitFor({ timeout: 2000 });
+  if (!(await busy.isDisabled())) throw new Error('"Signing in…" can still be pressed');
+  await page.waitForURL(/\/dashboard/, { timeout: 15000 });
+  await page.unroute("**/auth/login");
+
   // Every later step that just needs to be signed in restores this instead
   // of going through the form again.
   const saved = await saveSession(context);
   const cookie = saved.cookies.find((c) => c.name === "token");
   if (!cookie?.value) throw new Error("signed in but no token cookie to save");
-  return "landed on /dashboard, session saved for the rest of the run";
+
+  // Signed in, the forms have nothing to offer: both go to the dashboard.
+  for (const path of ["/login", "/register", "/login?next=%2Fprojects"]) {
+    await page.goto(`${WEB}${path}`, { waitUntil: "domcontentloaded" });
+    if (new URL(page.url()).pathname !== "/dashboard") {
+      throw new Error(`signed in, ${path} went to ${new URL(page.url()).pathname}`);
+    }
+  }
+  return '"Signing in…" disabled while waiting, landed on /dashboard; signed in, /login and /register go there too';
 }, { expected: /Failed to load resource.*429/i });
 await dismissToasts(page);
 
 // ---------------------------------------------------------------- 3.1
-// The two other steps that go through the sign-in form run here, early: each
+// The other steps that go through the sign-in form run here, early: each
 // spends one attempt, and the last step of the suite needs a clear window to
 // prove the limit. Everything between them and it restores the saved session
 // instead of signing in again.
 
 await step(page, "wrong password shows an error without reloading", async () => {
-  // These two steps run while the session from the step above is still live,
-  // and proxy.ts sends a signed-in visitor away from /login. Start from a
-  // clean slate; the saved session is restored once they are done.
-  await context.clearCookies();
-  await page.goto(`${WEB}/login`, { waitUntil: "domcontentloaded" });
-  await page.evaluate(() => localStorage.clear());
+  // proxy.ts sends a signed-in visitor away from /login, so start from a
+  // clean slate; the saved session is restored once these steps are done.
+  await signOutHard(context, page);
   await page.goto(`${WEB}/login`, { waitUntil: "networkidle" });
   // If the page reloads, this marker disappears.
   await page.evaluate(() => { window.__noReload = true; });
 
-  await page.getByPlaceholder("you@example.com").fill(user.email);
-  await page.locator('input[type="password"]').fill("definitely-wrong");
-  await page.getByRole("button", { name: /sign in/i }).click();
+  await field(page, "Email").fill(user.email);
+  await field(page, "Password").fill("definitely-wrong");
+  await page.getByRole("button", { name: /^sign in$/i }).click();
 
-  const msg = await toast(page);
-  if (!/invalid|password|too many/i.test(msg)) throw new Error(`unexpected toast: "${msg || "(none)"}"`);
+  const msg = await formAlert(page);
+  if (!/invalid|password|too many/i.test(msg)) throw new Error(`unexpected alert: "${msg || "(none)"}"`);
+  if (await page.locator('[role="status"]').count()) throw new Error("the error was also shown as a toast");
   const survived = await page.evaluate(() => window.__noReload === true);
   if (!survived) throw new Error("the page reloaded instead of showing the error");
   if (new URL(page.url()).pathname !== "/login") throw new Error(`navigated to ${new URL(page.url()).pathname}`);
-  return `toast: "${msg}" — still on /login, no reload`;
+  if (!(await page.getByRole("button", { name: /^sign in$/i }).isEnabled())) throw new Error("the button stayed disabled");
+  return `role="alert": "${msg}" — still on /login, no reload, no toast`;
 }, { expected: /Failed to load resource.*401/i });
 await dismissToasts(page);
 
-await step(page, "sign in, then Sign out clears the cookie", async () => {
-  await signIn(page);
+await step(page, "signed out, /projects asks for a sign-in and then lands on /projects; Sign out clears the cookie", async () => {
+  await page.goto(`${WEB}/projects?status=active`, { waitUntil: "networkidle" });
+  const sent = new URL(page.url());
+  if (sent.pathname !== "/login" || sent.searchParams.get("next") !== "/projects?status=active") {
+    throw new Error(`/projects?status=active went to ${sent.pathname}${sent.search}`);
+  }
+  await signIn(page, 0, /\/projects\?status=active$/);
   const signedIn = await tokenCookie(context);
   if (!signedIn?.value) throw new Error("no token cookie after signing in");
 
@@ -562,7 +779,35 @@ await step(page, "sign in, then Sign out clears the cookie", async () => {
   if (new URL(page.url()).pathname !== "/login") throw new Error(`bounced to ${new URL(page.url()).pathname}`);
   const after = await tokenCookie(context);
   if (after && after.value) throw new Error(`token cookie survived sign-out: "${after.value}"`);
-  return "/dashboard -> Sign out -> /login, cookie gone, no bounce back";
+  return `/projects?status=active -> ${sent.pathname}${sent.search} -> signed in -> /projects?status=active -> Sign out -> /login, cookie gone`;
+}, { expected: /Failed to load resource.*429/i });
+await dismissToasts(page);
+
+await step(page, "?next= only ever leads inside the app", async () => {
+  // The form's own links carry the checked value, so each hostile next can be
+  // judged without spending a sign-in: a rejected one leaves them bare.
+  const hostile = [
+    "https://example.com",
+    "//example.com",
+    "/\\example.com",
+    "javascript:alert(1)",
+    "/login",
+  ];
+  for (const next of hostile) {
+    await page.goto(`${WEB}/login?next=${encodeURIComponent(next)}`, { waitUntil: "networkidle" });
+    const href = await page.getByRole("link", { name: "Create an account" }).getAttribute("href");
+    if (href !== "/register") throw new Error(`next=${next} was kept: the link reads ${href}`);
+  }
+
+  // And one real sign-in with the classic case, which must land on the dashboard.
+  await page.goto(`${WEB}/login?next=${encodeURIComponent("https://example.com")}`, { waitUntil: "networkidle" });
+  await signIn(page, 0, (url) => url.pathname === "/dashboard" || url.hostname === "example.com");
+  const landed = new URL(page.url());
+  if (landed.origin !== new URL(WEB).origin || landed.pathname !== "/dashboard") {
+    throw new Error(`?next=https://example.com landed on ${landed.href}`);
+  }
+  await signOutHard(context, page);
+  return `${hostile.length} hostile values dropped; https://example.com -> ${landed.pathname}`;
 }, { expected: /Failed to load resource.*429/i });
 await dismissToasts(page);
 
@@ -2769,10 +3014,10 @@ await step(page, `attempt ${AUTH_LIMIT + 1} in a minute shows the rate-limit mes
   // new one. A fresh page gives each attempt its own toast to read.
   const attempt = async () => {
     await page.goto(`${WEB}/login`, { waitUntil: "networkidle" });
-    await page.getByPlaceholder("you@example.com").fill(user.email);
-    await page.locator('input[type="password"]').fill("definitely-wrong");
-    await page.getByRole("button", { name: /sign in/i }).click();
-    return await toast(page);
+    await field(page, "Email").fill(user.email);
+    await field(page, "Password").fill("definitely-wrong");
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    return await formAlert(page);
   };
 
   // Spend the middle of the budget straight against the API. Driving the
@@ -2818,7 +3063,7 @@ const failed = results.filter((r) => !r.pass);
 console.log(`\n==== ${results.length - failed.length}/${results.length} steps passed ====`);
 console.log(`screenshots: ${SHOTS}`);
 const unexpected = consoleErrors.filter(
-  (e) => !/Failed to load resource.*(401|404|429)/i.test(e),
+  (e) => !/Failed to load resource.*(401|404|409|429)/i.test(e),
 );
 if (unexpected.length) {
   console.log(`\n${unexpected.length} unexpected console error(s):`);

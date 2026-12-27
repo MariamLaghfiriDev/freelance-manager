@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AFTER_SIGN_IN, safeNext } from "./lib/next-path";
 
 /** Pages that must never ask for a sign-in: the landing page and the forms. */
 const PUBLIC_PATHS = ["/", "/login", "/register"];
@@ -17,7 +18,14 @@ export function proxy(request: NextRequest) {
   const token = request.cookies.get("token")?.value;
 
   if (!token && !matches(pathname, PUBLIC_PATHS)) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    // Remember the page asked for, so signing in can go back to it
+    // (roadmap 4.9). The form checks it again with safeNext() before using
+    // it: this end only ever writes a path of this app, but the address bar
+    // lets anyone write anything.
+    const login = new URL("/login", request.url);
+    const wanted = safeNext(`${pathname}${request.nextUrl.search}`);
+    if (wanted !== AFTER_SIGN_IN) login.searchParams.set("next", wanted);
+    return NextResponse.redirect(login);
   }
 
   // With a token, /login and /register would only offer a second sign-in.

@@ -22,9 +22,9 @@ const CONTROL =
   "w-full border border-rule bg-paper rounded-[9px] px-3.5 text-[15px] text-ink placeholder:text-ink-soft outline-none focus:border-ink focus:ring-1 focus:ring-inset focus:ring-ink transition";
 
 /** Single-line controls are 46px tall; a textarea sizes itself by `rows`. */
-const CONTROL_LINE = `${CONTROL} h-[46px]`;
+export const CONTROL_LINE = `${CONTROL} h-[46px]`;
 
-function Label({
+export function Label({
   htmlFor,
   children,
   required,
@@ -41,7 +41,7 @@ function Label({
   );
 }
 
-function ErrorText({ id, children }: { id: string; children: React.ReactNode }) {
+export function ErrorText({ id, children }: { id: string; children: React.ReactNode }) {
   return (
     <p id={id} className="text-xs text-due">
       {children}
