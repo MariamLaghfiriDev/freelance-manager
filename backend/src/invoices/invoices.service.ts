@@ -13,6 +13,8 @@ import { CreateInvoiceItemDto } from './dto/create-invoice-item.dto';
 import { ClientsService } from '../clients/clients.service';
 import { ProjectsService } from '../projects/projects.service';
 import { lineAmount, roundMoney } from '../common/utils/money';
+import { DEFAULT_CURRENCY } from '../common/currency/currency';
+import { Project } from '../projects/project.entity';
 import { PaginatedResult } from '../common/dto/pagination.dto';
 import { InvoiceListQueryDto } from '../common/dto/list-query.dto';
 import {
@@ -82,21 +84,24 @@ export class InvoicesService {
     );
   }
 
-  /** Client and (optional) project must belong to the user, and the project to the client. */
+  /**
+   * Client and (optional) project must belong to the user, and the project
+   * to the client. Returns the project, if there is one.
+   */
   private async assertOwnership(
     userId: string,
     clientId: string,
     projectId?: string | null,
-  ) {
+  ): Promise<Project | null> {
     await this.clientsService.findOne(userId, clientId);
-    if (projectId) {
-      const project = await this.projectsService.findOne(userId, projectId);
-      if (project.clientId !== clientId) {
-        throw new BadRequestException(
-          'projectId does not belong to the selected client',
-        );
-      }
+    if (!projectId) return null;
+    const project = await this.projectsService.findOne(userId, projectId);
+    if (project.clientId !== clientId) {
+      throw new BadRequestException(
+        'projectId does not belong to the selected client',
+      );
     }
+    return project;
   }
 
   /** Sent invoices past their due date become overdue. */
@@ -111,8 +116,22 @@ export class InvoicesService {
       .execute();
   }
 
-  async create(userId: string, dto: CreateInvoiceDto): Promise<Invoice> {
-    await this.assertOwnership(userId, dto.clientId, dto.projectId);
+  /**
+   * The invoice's currency is fixed here (roadmap 5.4): the one asked for,
+   * else its project's, else the account's setting at this moment. It is
+   * stored on the invoice, so changing the setting later changes nothing.
+   */
+  async create(
+    userId: string,
+    dto: CreateInvoiceDto,
+    defaultCurrency: string = DEFAULT_CURRENCY,
+  ): Promise<Invoice> {
+    const project = await this.assertOwnership(
+      userId,
+      dto.clientId,
+      dto.projectId,
+    );
+    const currency = dto.currency ?? project?.currency ?? defaultCurrency;
 
     const id = await this.dataSource.transaction(async (manager) => {
       const invoice = manager.create(Invoice, {
@@ -124,6 +143,7 @@ export class InvoicesService {
         dueDate: dto.dueDate,
         status: dto.status,
         notes: dto.notes,
+        currency,
       });
       const saved = await manager.save(invoice);
       await manager.save(this.buildItems(manager, saved.id, dto.items));
@@ -216,6 +236,17 @@ export class InvoicesService {
   ): Promise<Invoice> {
     const invoice = await this.findOne(userId, id);
     const { items, ...scalar } = dto;
+
+    // A sent invoice is a bill someone has: its currency is part of it.
+    if (
+      scalar.currency !== undefined &&
+      scalar.currency !== invoice.currency &&
+      invoice.status !== InvoiceStatus.DRAFT
+    ) {
+      throw new BadRequestException(
+        "An invoice's currency can only change while it is a draft",
+      );
+    }
 
     const clientId = scalar.clientId ?? invoice.clientId;
     const projectId =

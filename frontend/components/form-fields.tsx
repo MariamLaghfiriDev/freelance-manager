@@ -59,6 +59,7 @@ export function Field({
   min,
   step,
   error,
+  autoComplete,
 }: {
   label: string;
   value: string;
@@ -69,6 +70,7 @@ export function Field({
   min?: string | number;
   step?: string | number;
   error?: string;
+  autoComplete?: string;
 }) {
   const id = useId();
   const errorId = `${id}-error`;
@@ -84,6 +86,7 @@ export function Field({
         placeholder={placeholder}
         min={min}
         step={step}
+        autoComplete={autoComplete}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
         className={CONTROL_LINE}
@@ -99,6 +102,8 @@ export function SelectField({
   onChange,
   required,
   error,
+  disabled,
+  hint,
   children,
 }: {
   label: string;
@@ -106,24 +111,35 @@ export function SelectField({
   onChange: (v: string) => void;
   required?: boolean;
   error?: string;
+  disabled?: boolean;
+  /** A short line under the control, read out with it. */
+  hint?: string;
   children: React.ReactNode;
 }) {
   const id = useId();
   const errorId = `${id}-error`;
+  const hintId = `${id}-hint`;
+  const describedBy = [error && errorId, hint && hintId].filter(Boolean).join(" ");
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id} required={required}>{label}</Label>
       <select
         id={id}
         required={required}
+        disabled={disabled}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
-        className={CONTROL_LINE}
+        aria-describedby={describedBy || undefined}
+        className={`${CONTROL_LINE} disabled:cursor-not-allowed disabled:bg-ledger disabled:text-ink-soft`}
       >
         {children}
       </select>
+      {hint && (
+        <p id={hintId} className="text-[13px] text-ink-soft">
+          {hint}
+        </p>
+      )}
       {error && <ErrorText id={errorId}>{error}</ErrorText>}
     </div>
   );

@@ -29,7 +29,7 @@ function SignOutButton({ className = "" }: { className?: string }) {
         logout();
         router.push("/login");
       }}
-      className={`rounded-[9px] border border-rule bg-paper px-3 text-sm font-semibold text-ink-soft transition-colors hover:text-ink ${className}`}
+      className={`shrink-0 whitespace-nowrap rounded-[9px] border border-rule bg-paper px-3 text-sm font-semibold text-ink-soft transition-colors hover:text-ink ${className}`}
     >
       Sign out
     </button>
@@ -53,7 +53,16 @@ export function TopBar() {
       {/* Phones: just the brand and a way out. */}
       <div className={`${PAGE_WIDTH} flex items-center justify-between gap-3 py-2.5 md:hidden`}>
         <Logo className="text-base" />
-        <SignOutButton className="h-11" />
+        <div className="flex shrink-0 items-center gap-1">
+          <Link
+            href="/settings"
+            aria-current={isCurrent(pathname, "/settings") ? "page" : undefined}
+            className="inline-flex h-11 items-center whitespace-nowrap rounded-[9px] px-2.5 text-sm font-semibold text-ink-soft transition-colors hover:text-ink aria-[current=page]:text-ink"
+          >
+            Settings
+          </Link>
+          <SignOutButton className="h-11" />
+        </div>
       </div>
 
       {/* md and up: logo, the four sections, who is signed in. */}
@@ -81,15 +90,24 @@ export function TopBar() {
         </nav>
 
         <div className="flex items-center gap-2.5 text-sm">
-          <span
-            aria-hidden="true"
-            className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-full bg-ink text-[13px] font-bold text-paper"
+          {/* Who is signed in is also the way to their settings (5.4). */}
+          <Link
+            href="/settings"
+            aria-current={isCurrent(pathname, "/settings") ? "page" : undefined}
+            className="flex items-center gap-2.5 rounded-[9px] py-1 pr-2 hover:underline aria-[current=page]:font-semibold"
           >
-            {initials(user?.fullName)}
-          </span>
-          <span className="hidden max-w-40 truncate lg:inline">
-            {user?.fullName}
-          </span>
+            <span
+              aria-hidden="true"
+              className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-full bg-ink text-[13px] font-bold text-paper"
+            >
+              {initials(user?.fullName)}
+            </span>
+            <span className="hidden max-w-40 truncate lg:inline">
+              {user?.fullName}
+            </span>
+            <span className="sr-only lg:hidden">Settings</span>
+            <span className="sr-only max-lg:hidden">, settings</span>
+          </Link>
           <SignOutButton className="h-10" />
         </div>
       </div>

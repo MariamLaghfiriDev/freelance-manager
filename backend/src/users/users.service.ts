@@ -69,6 +69,7 @@ export class UsersService {
       user.passwordChangedAt = new Date();
     }
     if (dto.fullName !== undefined) user.fullName = dto.fullName;
+    if (dto.currency !== undefined) user.currency = dto.currency;
 
     return this.usersRepository.save(user);
   }

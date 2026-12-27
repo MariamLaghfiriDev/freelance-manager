@@ -4,7 +4,9 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import api from "@/lib/axios";
-import { CURRENCY, formatDate, formatMoney, lineAmount } from "@/lib/format";
+import { formatDate, formatMoney, lineAmount } from "@/lib/format";
+import { CURRENCIES, currencyLabel } from "@/lib/currency";
+import { useAuth } from "@/lib/auth-context";
 import { statusLabel } from "@/lib/status";
 import { stripEmpty, toPatch } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
@@ -36,6 +38,7 @@ export interface EditorInvoice {
   createdAt: string;
   clientId: string;
   projectId: string | null;
+  currency: string;
   items: { description: string; quantity: number; unitPrice: number }[];
 }
 
@@ -46,6 +49,7 @@ interface Client {
 interface Project {
   id: string;
   title: string;
+  currency: string;
 }
 interface Task {
   id: string;
@@ -162,6 +166,9 @@ export function InvoiceEditor({
       isoDay(new Date(Date.now() + DAYS_UNTIL_DUE * 86400000)),
     status: invoice?.status ?? "draft",
     notes: invoice?.notes ?? "",
+    // "" on a new invoice means "not chosen": it follows the project, or
+    // else the account's setting, until someone picks one (roadmap 5.4).
+    currency: invoice?.currency ?? "",
   }));
 
   const [lines, setLines] = useState<Line[]>(() =>
@@ -206,6 +213,16 @@ export function InvoiceEditor({
   const focusLine = useRef<string | null>(null);
 
   const projects = clientProjects.clientId === form.clientId ? clientProjects.list : [];
+
+  const { currency: accountCurrency } = useAuth();
+  const selectedProject = projects.find((p) => p.id === form.projectId);
+  /** What the invoice is in: chosen, else its project's, else the account's. */
+  const currency = form.currency || selectedProject?.currency || accountCurrency;
+  // A sent invoice is a bill someone has; its currency is part of it.
+  const currencyLocked = editing && invoice?.status !== "draft";
+  const money = (amount: number) => formatMoney(amount, currency);
+  /** A project's expenses are in the project's currency. */
+  const projectCurrency = selectedProject?.currency ?? currency;
 
   /**
    * Unsaved changes, measured against the form as it opened. Comparing the
@@ -298,12 +315,12 @@ export function InvoiceEditor({
       ...projectWork.expenses.map((expense) => ({
         key: `expense:${expense.id}`,
         kind: "expense" as const,
-        label: `${expense.description}, ${formatMoney(expense.amount)}`,
+        label: `${expense.description}, ${formatMoney(expense.amount, projectCurrency)}`,
         description: expense.description,
         unitPrice: String(expense.amount),
       })),
     ];
-  }, [projectWork, form.projectId]);
+  }, [projectWork, form.projectId, projectCurrency]);
 
   const descriptions = useMemo(
     () => new Set(lines.map((l) => l.description.trim()).filter(Boolean)),
@@ -415,6 +432,9 @@ export function InvoiceEditor({
       dueDate: form.dueDate,
       status,
       notes: form.notes,
+      // Always sent, so what was on screen is what is stored. The API
+      // refuses a change once the invoice is no longer a draft.
+      currency,
     };
     const items = lines.map((line) => ({
       description: line.description.trim(),
@@ -519,6 +539,26 @@ export function InvoiceEditor({
               error={fieldErrors.dueDate}
             />
 
+            <SelectField
+              label="Currency"
+              value={currency}
+              onChange={(v) => setField("currency", v)}
+              disabled={currencyLocked}
+              hint={
+                currencyLocked
+                  ? "Fixed once the invoice has been sent."
+                  : selectedProject && currency !== selectedProject.currency
+                    ? `Not the project's currency (${selectedProject.currency}): it won't count against the budget.`
+                    : undefined
+              }
+            >
+              {CURRENCIES.map((c) => (
+                <option key={c} value={c}>
+                  {currencyLabel(c)}
+                </option>
+              ))}
+            </SelectField>
+
             {editing && (
               <SelectField
                 label="Status"
@@ -593,7 +633,7 @@ export function InvoiceEditor({
 
                   <div className="col-span-2 min-w-0 md:col-span-1">
                     <LineLabel htmlFor={id("unitPrice")} index={index + 1}>
-                      Unit price ({CURRENCY})
+                      Unit price ({currency})
                     </LineLabel>
                     <input
                       id={id("unitPrice")}
@@ -612,7 +652,7 @@ export function InvoiceEditor({
                     <span className="text-[13px] font-normal text-ink-soft md:hidden">
                       Line total
                     </span>
-                    {formatMoney(lineTotal(line))}
+                    {money(lineTotal(line))}
                   </div>
 
                   <div className="flex justify-end md:justify-center">
@@ -653,7 +693,7 @@ export function InvoiceEditor({
                   aria-live="polite"
                   className="num font-display text-[22px] font-extrabold tracking-[-0.02em] sm:text-2xl"
                 >
-                  {formatMoney(total)}
+                  {money(total)}
                 </output>
               </div>
             </div>
@@ -741,7 +781,7 @@ export function InvoiceEditor({
             <div className="flex items-baseline justify-between border-t-2 border-ink pt-3.5">
               <span className="text-[15px] text-ink-soft">Total</span>
               <span className="num font-display text-[28px] font-extrabold tracking-[-0.02em]">
-                {formatMoney(total)}
+                {money(total)}
               </span>
             </div>
 

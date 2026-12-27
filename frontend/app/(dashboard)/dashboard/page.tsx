@@ -5,6 +5,8 @@ import Link from "next/link";
 import api from "@/lib/axios";
 import { useAuth } from "@/lib/auth-context";
 import { formatMoney } from "@/lib/format";
+import type { MoneyTotal } from "@/lib/currency";
+import { MoneyTotals } from "@/components/money-totals";
 import { statusLabel, statusPill } from "@/lib/status";
 import { showApiError } from "@/lib/api-error";
 
@@ -15,6 +17,7 @@ type AttentionItem =
       invoiceNumber: string;
       client: string | null;
       amount: number;
+      currency: string;
       daysOverdue: number;
     }
   | {
@@ -31,8 +34,9 @@ interface DashboardData {
   totalClients: number;
   projects: Record<string, number>;
   invoices: Record<string, number>;
-  totalRevenue: number;
-  totalUnpaid: number;
+  /** Paid, and sent + overdue: one amount per currency, never added (5.4). */
+  revenue: MoneyTotal[];
+  unpaid: MoneyTotal[];
   totalOpenTasks: number;
   attention: AttentionItem[];
   activeProjects: {
@@ -47,6 +51,7 @@ interface DashboardData {
     invoiceNumber: string;
     status: string;
     totalAmount: number;
+    currency: string;
     dueDate: string;
     client: { fullName: string } | null;
   }[];
@@ -74,7 +79,7 @@ function attentionText(item: AttentionItem) {
     return {
       href: `/invoices/${item.id}`,
       title: `${item.invoiceNumber} ${late}`,
-      detail: [item.client, formatMoney(item.amount)].filter(Boolean).join(", "),
+      detail: [item.client, formatMoney(item.amount, item.currency)].filter(Boolean).join(", "),
       action: "Open invoice",
       dot: "bg-due",
     };
@@ -104,7 +109,7 @@ function Stat({
   tone = "text-ink",
 }: {
   label: string;
-  value: string;
+  value: React.ReactNode;
   note: string;
   tone?: string;
 }) {
@@ -131,7 +136,7 @@ function SectionHeading({ title, href, label }: { title: string; href: string; l
 }
 
 export default function DashboardPage() {
-  const { user } = useAuth();
+  const { user, currency } = useAuth();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -248,12 +253,12 @@ export default function DashboardPage() {
           <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-[14px] border border-rule bg-rule sm:grid-cols-2 lg:grid-cols-4">
             <Stat
               label="Earned"
-              value={formatMoney(data.totalRevenue)}
+              value={<MoneyTotals totals={data.revenue} preferred={currency} />}
               note={`${paidCount} paid ${paidCount === 1 ? "invoice" : "invoices"}`}
             />
             <Stat
               label="Still owed"
-              value={formatMoney(data.totalUnpaid)}
+              value={<MoneyTotals totals={data.unpaid} preferred={currency} />}
               note={
                 overdueCount > 0
                   ? `${overdueCount} overdue`
@@ -294,7 +299,7 @@ export default function DashboardPage() {
                         </span>
                       </span>
                       <span className="flex shrink-0 items-center gap-3">
-                        <span className="num">{formatMoney(inv.totalAmount)}</span>
+                        <span className="num">{formatMoney(inv.totalAmount, inv.currency)}</span>
                         <span className={statusPill(inv.status)}>{statusLabel(inv.status)}</span>
                       </span>
                     </Link>

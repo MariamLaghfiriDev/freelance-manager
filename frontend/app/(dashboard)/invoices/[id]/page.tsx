@@ -41,6 +41,7 @@ interface InvoiceRow {
   invoiceNumber: string;
   status: string;
   totalAmount: number;
+  currency: string;
   client: { fullName: string } | null;
 }
 
@@ -284,7 +285,7 @@ export default function InvoiceDetailPage({
                   </span>
                   <span className="text-right">
                     <span className="num block font-semibold whitespace-nowrap">
-                      {formatMoney(row.totalAmount)}
+                      {formatMoney(row.totalAmount, row.currency)}
                     </span>
                     <span className={`${statusPill(row.status)} mt-1`}>
                       {statusLabel(row.status)}

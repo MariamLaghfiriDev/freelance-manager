@@ -9,6 +9,7 @@ import {
   IsUUID,
 } from 'class-validator';
 import { ProjectStatus } from '../project.entity';
+import { IsCurrency } from '../../common/currency/currency';
 
 export class CreateProjectDto {
   @IsString()
@@ -38,4 +39,9 @@ export class CreateProjectDto {
 
   @IsUUID()
   clientId: string;
+
+  /** Defaults to the account's currency. */
+  @IsCurrency()
+  @IsOptional()
+  currency?: string;
 }

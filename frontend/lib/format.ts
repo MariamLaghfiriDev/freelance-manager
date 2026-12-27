@@ -4,21 +4,20 @@
  * The API returns real numbers (decimal columns go through
  * `decimalTransformer`), so callers must not wrap values in `Number()`.
  * Always two decimals and a thousands separator, with the currency after
- * the amount: 1234.5 reads as "1,234.50 MAD".
+ * the amount: 1234.5 EUR reads as "1,234.50 EUR".
  *
- * Roadmap 5.4 makes the currency a per-user setting; until then it is this
- * one constant. Change it here, never at a call site.
+ * The currency is a value, never a constant (roadmap 5.4): pass the
+ * invoice's or the project's own `currency`, so an old invoice keeps reading
+ * in the currency it was made in whatever the account's setting is now.
  */
-export const CURRENCY = "MAD";
-
 const AMOUNT = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
 
-export function formatMoney(value: number | null | undefined): string {
+export function formatMoney(value: number | null | undefined, currency: string): string {
   const amount = typeof value === "number" && Number.isFinite(value) ? value : 0;
-  return `${AMOUNT.format(amount)} ${CURRENCY}`;
+  return `${AMOUNT.format(amount)} ${currency}`;
 }
 
 /**

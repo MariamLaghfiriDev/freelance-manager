@@ -1,3 +1,4 @@
+import { CURRENCY_COLUMN } from '../common/currency/currency';
 import {
   Entity,
   Column,
@@ -50,6 +51,11 @@ export class Invoice {
     transformer: decimalTransformer,
   })
   totalAmount: number;
+
+  // Fixed once the invoice is sent (roadmap 5.4): changing the account's
+  // currency later never changes how an existing invoice reads or prints.
+  @Column(CURRENCY_COLUMN)
+  currency: string;
 
   @Column({ type: 'text', nullable: true })
   notes: string;

@@ -6,6 +6,9 @@ import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import api from "@/lib/axios";
 import { formatDate, formatMoney } from "@/lib/format";
+import { sumByCurrency } from "@/lib/currency";
+import { useAuth } from "@/lib/auth-context";
+import { MoneyTotals } from "@/components/money-totals";
 import { statusLabel, statusPill } from "@/lib/status";
 import { isNotFound, showApiError } from "@/lib/api-error";
 import { NotFoundPanel } from "@/components/not-found-panel";
@@ -31,6 +34,7 @@ interface Project {
   startDate: string | null;
   endDate: string | null;
   budget: number | null;
+  currency: string;
 }
 
 interface Invoice {
@@ -38,6 +42,7 @@ interface Invoice {
   invoiceNumber: string;
   status: string;
   totalAmount: number;
+  currency: string;
   dueDate: string;
 }
 
@@ -53,6 +58,7 @@ function Detail({ label, value }: { label: string; value: string | null }) {
 }
 
 export default function ClientDetailPage({ params }: PageProps<"/clients/[id]">) {
+  const { currency } = useAuth();
   const router = useRouter();
   const [id, setId] = useState<string | null>(null);
   const [client, setClient] = useState<ClientFields | null>(null);
@@ -118,12 +124,15 @@ export default function ClientDetailPage({ params }: PageProps<"/clients/[id]">)
 
   if (!client) return null;
 
-  const paid = invoices
-    .filter((i) => i.status === "paid")
-    .reduce((sum, i) => sum + i.totalAmount, 0);
-  const owed = invoices
-    .filter((i) => i.status === "sent" || i.status === "overdue")
-    .reduce((sum, i) => sum + i.totalAmount, 0);
+  // Per currency, never added across them (roadmap 5.4).
+  const totalsOf = (keep: (status: string) => boolean) =>
+    sumByCurrency(
+      invoices
+        .filter((i) => keep(i.status))
+        .map((i) => ({ amount: i.totalAmount, currency: i.currency })),
+    );
+  const paid = totalsOf((s) => s === "paid");
+  const owed = totalsOf((s) => s === "sent" || s === "overdue");
 
   return (
     <div className="space-y-7">
@@ -214,7 +223,7 @@ export default function ClientDetailPage({ params }: PageProps<"/clients/[id]">)
                 </span>
                 <span className="flex shrink-0 items-center gap-3">
                   <span className="num text-sm text-ink-soft">
-                    {p.budget ? formatMoney(p.budget) : "No budget"}
+                    {p.budget ? formatMoney(p.budget, p.currency) : "No budget"}
                   </span>
                   <span className={statusPill(p.status)}>{statusLabel(p.status)}</span>
                 </span>
@@ -234,15 +243,15 @@ export default function ClientDetailPage({ params }: PageProps<"/clients/[id]">)
           <div className="bg-paper px-6 py-5">
             <dt className="text-sm text-ink-soft">Paid</dt>
             <dd className="num mt-1.5 font-display text-[28px] font-bold leading-tight">
-              {formatMoney(paid)}
+              <MoneyTotals totals={paid} preferred={currency} />
             </dd>
           </div>
           <div className="bg-paper px-6 py-5">
             <dt className="text-sm text-ink-soft">Still owed</dt>
             <dd
-              className={`num mt-1.5 font-display text-[28px] font-bold leading-tight ${owed > 0 ? "text-due" : ""}`}
+              className={`num mt-1.5 font-display text-[28px] font-bold leading-tight ${owed.length > 0 ? "text-due" : ""}`}
             >
-              {formatMoney(owed)}
+              <MoneyTotals totals={owed} preferred={currency} />
             </dd>
           </div>
         </dl>
@@ -263,7 +272,7 @@ export default function ClientDetailPage({ params }: PageProps<"/clients/[id]">)
                   </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-3">
-                  <span className="num">{formatMoney(inv.totalAmount)}</span>
+                  <span className="num">{formatMoney(inv.totalAmount, inv.currency)}</span>
                   <span className={statusPill(inv.status)}>
                     {statusLabel(inv.status)}
                   </span>

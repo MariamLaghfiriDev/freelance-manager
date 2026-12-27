@@ -11,7 +11,9 @@ import { ClientListQueryDto } from '../common/dto/list-query.dto';
 import {
   aggregateMap,
   buildClientRows,
+  owedMap,
   type ClientAggregateRow,
+  type ClientCurrencySumRow,
   type ClientListRow,
 } from './client-rows';
 
@@ -81,7 +83,7 @@ export class ClientsService {
       data: buildClientRows(
         clients,
         aggregateMap(projectRows),
-        aggregateMap(owedRows),
+        owedMap(owedRows),
       ),
       total,
       page,
@@ -106,21 +108,26 @@ export class ClientsService {
       .getRawMany<ClientAggregateRow>();
   }
 
-  /** Sent and overdue invoice totals per client, for this user only. */
+  /**
+   * Sent and overdue invoice totals per client and currency, for this user
+   * only. Never summed across currencies (roadmap 5.4).
+   */
   private owedTotals(
     userId: string,
     clientIds: string[],
-  ): Promise<ClientAggregateRow[]> {
+  ): Promise<ClientCurrencySumRow[]> {
     if (clientIds.length === 0) return Promise.resolve([]);
     return this.invoicesRepository
       .createQueryBuilder('invoice')
       .select('invoice.clientId', 'clientId')
-      .addSelect('SUM(invoice.totalAmount)', 'value')
+      .addSelect('invoice.currency', 'currency')
+      .addSelect('SUM(invoice.totalAmount)', 'total')
       .where('invoice.userId = :userId', { userId })
       .andWhere('invoice.clientId IN (:...clientIds)', { clientIds })
       .andWhere('invoice.status IN (:...statuses)', { statuses: OWED_STATUSES })
       .groupBy('invoice.clientId')
-      .getRawMany<ClientAggregateRow>();
+      .addGroupBy('invoice.currency')
+      .getRawMany<ClientCurrencySumRow>();
   }
 
   async findOne(userId: string, id: string): Promise<Client> {

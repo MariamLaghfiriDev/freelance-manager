@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import api from "@/lib/axios";
-import { CURRENCY } from "@/lib/format";
+import { CURRENCIES, currencyLabel } from "@/lib/currency";
+import { useAuth } from "@/lib/auth-context";
 import { statusLabel } from "@/lib/status";
 import { stripEmpty, toPatch } from "@/lib/payload";
 import { showApiError } from "@/lib/api-error";
@@ -29,6 +30,7 @@ export interface ProjectFields {
   startDate: string | null;
   endDate: string | null;
   budget: number | null;
+  currency: string;
   clientId: string;
 }
 
@@ -49,6 +51,7 @@ const EMPTY = {
   startDate: "",
   endDate: "",
   budget: "",
+  currency: "",
   clientId: "",
 };
 
@@ -68,6 +71,7 @@ export function ProjectPanel({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { currency: accountCurrency } = useAuth();
   const [clients, setClients] = useState<Client[]>([]);
   const [form, setForm] = useState(() =>
     project
@@ -78,9 +82,11 @@ export function ProjectPanel({
           startDate: dateValue(project.startDate),
           endDate: dateValue(project.endDate),
           budget: project.budget ? String(project.budget) : "",
+          currency: project.currency,
           clientId: project.clientId,
         }
-      : { ...EMPTY, clientId: defaultClientId ?? "" },
+      : // A new project starts in the account's currency (roadmap 5.4).
+        { ...EMPTY, currency: accountCurrency, clientId: defaultClientId ?? "" },
   );
   const [saving, setSaving] = useState(false);
 
@@ -104,6 +110,7 @@ export function ProjectPanel({
       startDate: form.startDate,
       endDate: form.endDate,
       clientId: form.clientId,
+      currency: form.currency,
       // "" keeps it out of a POST and clears it on a PATCH; a number is sent.
       budget: form.budget ? Number(form.budget) : "",
     };
@@ -161,7 +168,16 @@ export function ProjectPanel({
 
       {/* Empty, not 0: a budget of zero is a real answer and should not be
           the one already typed in for you (4.4b). */}
-      <Field label={`Budget (${CURRENCY})`} value={form.budget} onChange={f("budget")} type="number" placeholder="0.00" />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={`Budget (${form.currency})`} value={form.budget} onChange={f("budget")} type="number" placeholder="0.00" />
+        {/* The budget and the expenses are in this; invoices made from the
+            project start in it. Existing invoices keep their own. */}
+        <SelectField label="Currency" value={form.currency} onChange={f("currency")} required>
+          {CURRENCIES.map((c) => (
+            <option key={c} value={c}>{currencyLabel(c)}</option>
+          ))}
+        </SelectField>
+      </div>
     </SidePanel>
   );
 }

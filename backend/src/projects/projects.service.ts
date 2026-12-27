@@ -9,6 +9,7 @@ import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { ClientsService } from '../clients/clients.service';
 import { assertDateRange } from '../common/utils/dates';
+import { DEFAULT_CURRENCY } from '../common/currency/currency';
 import { PaginatedResult } from '../common/dto/pagination.dto';
 import { ProjectListQueryDto } from '../common/dto/list-query.dto';
 import {
@@ -22,6 +23,7 @@ import {
 } from './project-rows';
 import {
   buildSummary,
+  type InvoiceCurrencyRow,
   type ProjectSummary,
   type SumRow,
   type TaskStatusRow,
@@ -46,11 +48,19 @@ export class ProjectsService {
     private clientsService: ClientsService,
   ) {}
 
-  async create(userId: string, dto: CreateProjectDto): Promise<Project> {
+  async create(
+    userId: string,
+    dto: CreateProjectDto,
+    defaultCurrency: string = DEFAULT_CURRENCY,
+  ): Promise<Project> {
     // The client must belong to the current user (throws 404 otherwise).
     await this.clientsService.findOne(userId, dto.clientId);
     assertDateRange(dto.startDate, dto.endDate);
-    const project = this.projectsRepository.create({ ...dto, userId });
+    const project = this.projectsRepository.create({
+      ...dto,
+      currency: dto.currency ?? defaultCurrency,
+      userId,
+    });
     const saved = await this.projectsRepository.save(project);
     return this.findOne(userId, saved.id);
   }
@@ -143,22 +153,32 @@ export class ProjectsService {
   async summary(userId: string, id: string): Promise<ProjectSummary> {
     const project = await this.findOne(userId, id);
 
-    const invoiceSum = (statuses: InvoiceStatus[]) =>
+    // Billed and paid per currency in one pass. Invoices in another
+    // currency than the project's are kept apart, never added (5.4).
+    const [invoices, expenses, tasks] = await Promise.all([
       this.invoicesRepository
         .createQueryBuilder('invoice')
-        .select('SUM(invoice.totalAmount)', 'total')
+        .select('invoice.currency', 'currency')
+        .addSelect(
+          'SUM(CASE WHEN invoice.status IN (:...billed) THEN invoice.totalAmount ELSE 0 END)',
+          'invoiced',
+        )
+        .addSelect(
+          'SUM(CASE WHEN invoice.status = :paid THEN invoice.totalAmount ELSE 0 END)',
+          'paid',
+        )
         .where('invoice.userId = :userId', { userId })
         .andWhere('invoice.projectId = :id', { id })
-        .andWhere('invoice.status IN (:...statuses)', { statuses })
-        .getRawOne<{ total: string | null }>();
-
-    const [invoiced, paid, expenses, tasks] = await Promise.all([
-      invoiceSum([
-        InvoiceStatus.SENT,
-        InvoiceStatus.OVERDUE,
-        InvoiceStatus.PAID,
-      ]),
-      invoiceSum([InvoiceStatus.PAID]),
+        .setParameters({
+          billed: [
+            InvoiceStatus.SENT,
+            InvoiceStatus.OVERDUE,
+            InvoiceStatus.PAID,
+          ],
+          paid: InvoiceStatus.PAID,
+        })
+        .groupBy('invoice.currency')
+        .getRawMany<InvoiceCurrencyRow>(),
       this.expensesRepository
         .createQueryBuilder('expense')
         .select('SUM(expense.amount)', 'total')
@@ -174,9 +194,9 @@ export class ProjectsService {
     ]);
 
     return buildSummary(
+      project.currency,
       project.budget,
-      invoiced as SumRow,
-      paid as SumRow,
+      invoices,
       expenses as SumRow,
       tasks,
     );

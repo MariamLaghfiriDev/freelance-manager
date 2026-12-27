@@ -20,6 +20,7 @@ function fakeQb(result: unknown) {
     'select',
     'addSelect',
     'groupBy',
+    'addGroupBy',
     'orderBy',
     'skip',
     'take',
@@ -91,15 +92,27 @@ describe('ClientsService.findAll', () => {
         { clientId: 'c1', value: '3' },
         { clientId: 'c2', value: '2' },
       ],
-      [{ clientId: 'c2', value: '4200.00' }],
+      [
+        { clientId: 'c2', currency: 'MAD', total: '4200.00' },
+        { clientId: 'c2', currency: 'EUR', total: '90' },
+      ],
     );
 
     const result = await service.findAll('u1', { page: 1, limit: 20 });
 
+    // Per currency, never added together (roadmap 5.4).
     expect(result.data.map((c) => [c.id, c.projectCount, c.owed])).toEqual([
-      ['c1', 3, 0],
-      ['c2', 2, 4200],
+      ['c1', 3, []],
+      [
+        'c2',
+        2,
+        [
+          { currency: 'EUR', amount: 90 },
+          { currency: 'MAD', amount: 4200 },
+        ],
+      ],
     ]);
+    expect(invoiceQb.addGroupBy).toHaveBeenCalledWith('invoice.currency');
     expect(result).toMatchObject({
       total: 2,
       page: 1,

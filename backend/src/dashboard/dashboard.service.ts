@@ -6,6 +6,7 @@ import { Project, ProjectStatus } from '../projects/project.entity';
 import { Invoice, InvoiceStatus } from '../invoices/invoice.entity';
 import { Task, TaskStatus } from '../tasks/task.entity';
 import { InvoicesService } from '../invoices/invoices.service';
+import { toTotals, type CurrencySumRow } from '../common/currency/money-totals';
 import {
   buildAttention,
   ENDING_SOON_DAYS,
@@ -37,6 +38,21 @@ export class DashboardService {
     private tasksRepository: Repository<Task>,
     private invoicesService: InvoicesService,
   ) {}
+
+  /** Invoice totals in these statuses, one row per currency. */
+  private sumByCurrency(
+    userId: string,
+    statuses: InvoiceStatus[],
+  ): Promise<CurrencySumRow[]> {
+    return this.invoicesRepository
+      .createQueryBuilder('invoice')
+      .select('invoice.currency', 'currency')
+      .addSelect('SUM(invoice.totalAmount)', 'total')
+      .where('invoice.userId = :userId', { userId })
+      .andWhere('invoice.status IN (:...statuses)', { statuses })
+      .groupBy('invoice.currency')
+      .getRawMany<CurrencySumRow>();
+  }
 
   /** Done and total tasks per project, for this user only. */
   private async taskCounts(
@@ -94,25 +110,10 @@ export class DashboardService {
         .groupBy('invoice.status')
         .getRawMany<{ status: InvoiceStatus; count: string }>(),
 
-      // Total revenue (paid invoices)
-      this.invoicesRepository
-        .createQueryBuilder('invoice')
-        .select('SUM(invoice.totalAmount)', 'total')
-        .where('invoice.userId = :userId AND invoice.status = :status', {
-          userId,
-          status: InvoiceStatus.PAID,
-        })
-        .getRawOne<{ total: string | null }>(),
-
-      // Total unpaid (sent + overdue)
-      this.invoicesRepository
-        .createQueryBuilder('invoice')
-        .select('SUM(invoice.totalAmount)', 'total')
-        .where(
-          'invoice.userId = :userId AND invoice.status IN (:...statuses)',
-          { userId, statuses: [InvoiceStatus.SENT, InvoiceStatus.OVERDUE] },
-        )
-        .getRawOne<{ total: string | null }>(),
+      // Revenue (paid invoices) and unpaid (sent + overdue), one sum per
+      // currency: amounts in different currencies are never added (5.4).
+      this.sumByCurrency(userId, [InvoiceStatus.PAID]),
+      this.sumByCurrency(userId, [InvoiceStatus.SENT, InvoiceStatus.OVERDUE]),
 
       // Recent projects (last 5)
       this.projectsRepository.find({
@@ -204,6 +205,7 @@ export class DashboardService {
         invoiceNumber: i.invoiceNumber,
         client: i.client?.fullName ?? null,
         amount: i.totalAmount,
+        currency: i.currency,
         dueDate: String(i.dueDate),
       })),
       endingProjects.map<EndingProjectRow>((p) => ({
@@ -251,8 +253,9 @@ export class DashboardService {
       totalClients,
       projects: projectsByStatus,
       invoices: invoicesByStatus,
-      totalRevenue: parseFloat(revenueResult?.total ?? '0'),
-      totalUnpaid: parseFloat(unpaidResult?.total ?? '0'),
+      // One entry per currency, alphabetical; empty when there is none.
+      revenue: toTotals(revenueResult),
+      unpaid: toTotals(unpaidResult),
       recentProjects,
       recentInvoices,
       attention,

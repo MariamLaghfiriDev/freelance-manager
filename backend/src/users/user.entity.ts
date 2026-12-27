@@ -1,3 +1,4 @@
+import { CURRENCY_COLUMN } from '../common/currency/currency';
 import {
   Entity,
   Column,
@@ -25,6 +26,11 @@ export class User {
   // JwtStrategy, so a change signs out every other session (roadmap 5.1).
   @Column({ type: 'timestamptz', nullable: true })
   passwordChangedAt: Date | null;
+
+  // What new projects and invoices default to (roadmap 5.4). An invoice keeps
+  // its own currency, so changing this never changes an existing one.
+  @Column(CURRENCY_COLUMN)
+  currency: string;
 
   @CreateDateColumn()
   createdAt: Date;

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import api from "@/lib/axios";
 import toast from "react-hot-toast";
-import { CURRENCY, formatDate, formatMoney } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
 import { statusLabel, statusPill } from "@/lib/status";
 import { stripEmpty, toPatch } from "@/lib/payload";
 import { isNotFound, showApiError } from "@/lib/api-error";
@@ -24,6 +24,8 @@ interface Project {
   startDate: string | null;
   endDate: string | null;
   budget: number | null;
+  /** Budget and expenses are in it; new invoices from it start in it (5.4). */
+  currency: string;
   clientId: string;
   client: { fullName: string } | null;
 }
@@ -49,17 +51,22 @@ interface Invoice {
   invoiceNumber: string;
   status: string;
   totalAmount: number;
+  currency: string;
   dueDate: string;
 }
 
 /** What GET /projects/:id/summary answers with (roadmap 4.6). */
 interface Summary {
+  /** The project's currency: every figure below is in it. */
+  currency: string;
   budget: number | null;
   invoiced: number;
   paid: number;
   expenses: number;
   openTasks: number;
   doneTasks: number;
+  /** Invoices in other currencies: listed, never counted against the budget. */
+  otherCurrencies: { currency: string; invoiced: number; paid: number }[];
 }
 
 /** Emptying one of these in an edit form clears it on the server. */
@@ -80,7 +87,8 @@ const PROJECT_STATUSES = ["pending", "in_progress", "completed", "cancelled"];
  */
 function BudgetBar({ summary }: { summary: Summary | null }) {
   if (!summary) return null;
-  const { budget, invoiced, paid, expenses } = summary;
+  const { budget, invoiced, paid, expenses, currency, otherCurrencies } = summary;
+  const money = (amount: number) => formatMoney(amount, currency);
   const pct = (amount: number) =>
     budget && budget > 0 ? Math.min(100, Math.round((amount / budget) * 100)) : 0;
   const overspent = budget !== null && budget > 0 && expenses > budget;
@@ -111,7 +119,7 @@ function BudgetBar({ summary }: { summary: Summary | null }) {
             <div
               className={`num font-display text-2xl font-bold sm:text-[28px] ${f.tone ?? ""}`}
             >
-              {formatMoney(f.value)}
+              {money(f.value)}
             </div>
           </div>
         ))}
@@ -132,29 +140,50 @@ function BudgetBar({ summary }: { summary: Summary | null }) {
       <p className="mt-2.5 text-sm text-ink-soft">
         {budget !== null ? (
           <>
-            <span className="num">{formatMoney(invoiced)}</span> invoiced of{" "}
-            <span className="num">{formatMoney(budget)}</span>
+            <span className="num">{money(invoiced)}</span> invoiced of{" "}
+            <span className="num">{money(budget)}</span>
             {paid > 0 && (
               <>
-                , <span className="num">{formatMoney(paid)}</span> paid
+                , <span className="num">{money(paid)}</span> paid
               </>
             )}
             {expenses > 0 && (
               <span className={overspent ? "text-due" : undefined}>
-                , <span className="num">{formatMoney(expenses)}</span> spent on
+                , <span className="num">{money(expenses)}</span> spent on
                 expenses{overspent ? " — over the budget" : ""}
               </span>
             )}
           </>
         ) : (
           <>
-            <span className="num">{formatMoney(invoiced)}</span> invoiced,{" "}
-            <span className="num">{formatMoney(paid)}</span> paid,{" "}
-            <span className="num">{formatMoney(expenses)}</span> spent on
+            <span className="num">{money(invoiced)}</span> invoiced,{" "}
+            <span className="num">{money(paid)}</span> paid,{" "}
+            <span className="num">{money(expenses)}</span> spent on
             expenses. No budget set for this project.
           </>
         )}
       </p>
+
+      {/* Invoices in another currency can't be set against this budget, and
+          adding them in would be wrong, so they are listed on their own. */}
+      {otherCurrencies.length > 0 && (
+        <p className="mt-2 text-sm text-ink-soft">
+          Also invoiced in other currencies, not counted against the budget:{" "}
+          {otherCurrencies.map((o, i) => (
+            <span key={o.currency}>
+              {i > 0 && "; "}
+              <span className="num">{formatMoney(o.invoiced, o.currency)}</span>
+              {o.paid > 0 && (
+                <>
+                  {" "}
+                  (<span className="num">{formatMoney(o.paid, o.currency)}</span> paid)
+                </>
+              )}
+            </span>
+          ))}
+          .
+        </p>
+      )}
     </section>
   );
 }
@@ -672,7 +701,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
                       </span>
                     </span>
                     <span className="flex shrink-0 items-center gap-1">
-                      <span className="num">{formatMoney(ex.amount)}</span>
+                      <span className="num">{formatMoney(ex.amount, project.currency)}</span>
                       <button
                         type="button"
                         onClick={() => openEditExpense(ex)}
@@ -694,7 +723,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
               )}
               <div className="flex justify-between pt-3 font-bold">
                 <span>Total</span>
-                <span className="num">{formatMoney(totalExpenses)}</span>
+                <span className="num">{formatMoney(totalExpenses, project.currency)}</span>
               </div>
             </div>
             <button
@@ -731,7 +760,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
                       </span>
                     </span>
                     <span className="flex shrink-0 items-center gap-2.5">
-                      <span className="num">{formatMoney(inv.totalAmount)}</span>
+                      <span className="num">{formatMoney(inv.totalAmount, inv.currency)}</span>
                       <span className={statusPill(inv.status)}>{statusLabel(inv.status)}</span>
                     </span>
                   </Link>
@@ -812,7 +841,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
         >
           <Field label="Description" value={expenseForm.description} onChange={(v) => setExpenseForm((p) => ({ ...p, description: v }))} required placeholder="Software license" />
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={`Amount (${CURRENCY})`} value={expenseForm.amount} onChange={(v) => setExpenseForm((p) => ({ ...p, amount: v }))} type="number" required placeholder="0.00" />
+            <Field label={`Amount (${project.currency})`} value={expenseForm.amount} onChange={(v) => setExpenseForm((p) => ({ ...p, amount: v }))} type="number" required placeholder="0.00" />
             <Field label="Date" value={expenseForm.date} onChange={(v) => setExpenseForm((p) => ({ ...p, date: v }))} type="date" required />
           </div>
           <Field label="Category" value={expenseForm.category} onChange={(v) => setExpenseForm((p) => ({ ...p, category: v }))} placeholder="e.g. Software, Travel" />

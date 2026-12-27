@@ -27,7 +27,7 @@ export class InvoicesController {
 
   @Post()
   create(@GetUser() user: User, @Body() dto: CreateInvoiceDto) {
-    return this.invoicesService.create(user.id, dto);
+    return this.invoicesService.create(user.id, dto, user.currency);
   }
 
   @Get()

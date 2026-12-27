@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import api from "@/lib/axios";
-import { formatMoney } from "@/lib/format";
+import type { MoneyTotal } from "@/lib/currency";
+import { MoneyTotals } from "@/components/money-totals";
+import { useAuth } from "@/lib/auth-context";
 import { showApiError } from "@/lib/api-error";
 import { ClientPanel, type ClientFields } from "@/components/client-panel";
 import { PageHeader, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/page-header";
@@ -19,7 +21,8 @@ import { Ledger, LedgerRow } from "@/components/ledger";
 
 interface ClientRow extends ClientFields {
   projectCount: number;
-  owed: number;
+  /** Sent + overdue, one amount per currency (roadmap 5.4). */
+  owed: MoneyTotal[];
 }
 
 interface ClientList {
@@ -51,6 +54,7 @@ function initials(name: string): string {
 }
 
 export default function ClientsPage() {
+  const { currency } = useAuth();
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -216,11 +220,11 @@ export default function ClientsPage() {
                 </span>
               </span>
               <span
-                className={`num text-right font-semibold ${client.owed > 0 ? "text-due" : "text-ink-soft"}`}
+                className={`num text-right font-semibold ${client.owed.length > 0 ? "text-due" : "text-ink-soft"}`}
               >
-                {client.owed > 0 ? (
+                {client.owed.length > 0 ? (
                   <>
-                    {formatMoney(client.owed)}
+                    <MoneyTotals totals={client.owed} preferred={currency} />
                     <span className="sr-only"> still owed</span>
                   </>
                 ) : (

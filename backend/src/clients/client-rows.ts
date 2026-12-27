@@ -1,4 +1,9 @@
 import { Client } from './client.entity';
+import {
+  toTotals,
+  type CurrencySumRow,
+  type MoneyTotal,
+} from '../common/currency/money-totals';
 
 /**
  * The extra two numbers the clients list shows next to each client
@@ -12,7 +17,24 @@ import { Client } from './client.entity';
  */
 export interface ClientListRow extends Client {
   projectCount: number;
-  owed: number;
+  /** One amount per currency (roadmap 5.4); empty when nothing is owed. */
+  owed: MoneyTotal[];
+}
+
+/** One `GROUP BY clientId, currency` row of invoice sums. */
+export interface ClientCurrencySumRow extends CurrencySumRow {
+  clientId: string;
+}
+
+/** `clientId -> owed per currency`. */
+export function owedMap(
+  rows: ClientCurrencySumRow[],
+): Map<string, MoneyTotal[]> {
+  const byClient = new Map<string, ClientCurrencySumRow[]>();
+  for (const row of rows) {
+    byClient.set(row.clientId, [...(byClient.get(row.clientId) ?? []), row]);
+  }
+  return new Map([...byClient].map(([id, list]) => [id, toTotals(list)]));
 }
 
 /** One `GROUP BY clientId` row, as the driver returns it. */
@@ -39,12 +61,11 @@ export function aggregateMap(rows: ClientAggregateRow[]): Map<string, number> {
 export function buildClientRows(
   clients: Client[],
   projectCounts: Map<string, number>,
-  owedTotals: Map<string, number>,
+  owedTotals: Map<string, MoneyTotal[]>,
 ): ClientListRow[] {
   return clients.map((client) => ({
     ...client,
     projectCount: projectCounts.get(client.id) ?? 0,
-    // Money: round to cents, so a SUM of decimals can't arrive as 179.99999.
-    owed: Math.round((owedTotals.get(client.id) ?? 0) * 100) / 100,
+    owed: owedTotals.get(client.id) ?? [],
   }));
 }

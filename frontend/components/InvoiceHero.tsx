@@ -1,4 +1,5 @@
 import { formatMoney } from "@/lib/format";
+import { DEFAULT_CURRENCY } from "@/lib/currency";
 
 const lines = [
   { task: "Discovery call & brief", note: "Atlas Café website · 2 h", amount: 90 },
@@ -17,7 +18,7 @@ export function InvoiceHero() {
   return (
     <figure
       className="relative mx-auto w-full max-w-[470px] rotate-[1.2deg] rounded-[4px] bg-paper px-7 pt-7 pb-[84px] shadow-[0_1px_0_var(--color-rule),0_30px_60px_-30px_rgba(27,37,80,0.45)] sm:p-9"
-      aria-label={`Example invoice INV-2026-014 for Atlas Café, total ${formatMoney(total)}, paid`}
+      aria-label={`Example invoice INV-2026-014 for Atlas Café, total ${formatMoney(total, DEFAULT_CURRENCY)}, paid`}
     >
       <div className="flex items-start justify-between gap-4">
         <div>
@@ -53,7 +54,7 @@ export function InvoiceHero() {
             className="invoice-total-mark absolute inset-x-[-4px] bottom-1 h-3 bg-mark/85"
             aria-hidden="true"
           />
-          <span className="relative">{formatMoney(total)}</span>
+          <span className="relative">{formatMoney(total, DEFAULT_CURRENCY)}</span>
         </span>
       </div>
 

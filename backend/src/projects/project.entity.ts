@@ -1,3 +1,4 @@
+import { CURRENCY_COLUMN } from '../common/currency/currency';
 import {
   Entity,
   Column,
@@ -54,6 +55,12 @@ export class Project {
   @ManyToOne(() => User, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'userId' })
   user: User;
+
+  // The budget and the expenses are in this currency, and invoices made from
+  // the project start in it (roadmap 5.4). Set from the account's setting
+  // when the project is created.
+  @Column(CURRENCY_COLUMN)
+  currency: string;
 
   @Column()
   userId: string;

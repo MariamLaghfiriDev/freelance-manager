@@ -8,6 +8,8 @@ export interface OverdueInvoiceRow {
   invoiceNumber: string;
   client: string | null;
   amount: number;
+  /** The invoice's own currency (roadmap 5.4). */
+  currency: string;
   dueDate: string;
 }
 
@@ -26,6 +28,7 @@ export type AttentionItem =
       invoiceNumber: string;
       client: string | null;
       amount: number;
+      currency: string;
       daysOverdue: number;
     }
   | {
@@ -82,6 +85,7 @@ export function buildAttention(
         invoiceNumber: inv.invoiceNumber,
         client: inv.client,
         amount: inv.amount,
+        currency: inv.currency,
         daysOverdue,
       },
     });

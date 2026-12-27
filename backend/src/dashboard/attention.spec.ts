@@ -17,6 +17,7 @@ const invoice = (
   invoiceNumber,
   client: 'Atlas Café',
   amount,
+  currency: 'MAD',
   dueDate,
 });
 
@@ -61,6 +62,7 @@ describe('buildAttention', () => {
       invoiceNumber: 'INV-2026-011',
       client: 'Atlas Café',
       amount: 180,
+      currency: 'MAD',
       daysOverdue: 5,
     });
   });

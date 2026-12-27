@@ -78,6 +78,11 @@ describe('UsersService', () => {
       expect(repo.save).not.toHaveBeenCalled();
     });
 
+    it('changes the currency setting', async () => {
+      const user = await service.updateMe('u1', { currency: 'EUR' });
+      expect(user.currency).toBe('EUR');
+    });
+
     it('is a 404 when the account is gone', async () => {
       stored = null;
       await expect(

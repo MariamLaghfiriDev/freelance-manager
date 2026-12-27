@@ -35,6 +35,7 @@ interface Project {
   startDate: string | null;
   endDate: string | null;
   budget: number | null;
+  currency: string;
   clientId: string;
   client: Client | null;
   doneTasks: number;
@@ -254,7 +255,7 @@ function ProjectsList() {
                   </span>
                 </span>
                 <span className="num hidden text-right md:block">
-                  {p.budget ? formatMoney(p.budget) : "—"}
+                  {p.budget ? formatMoney(p.budget, p.currency) : "—"}
                 </span>
               </LedgerRow>
             );

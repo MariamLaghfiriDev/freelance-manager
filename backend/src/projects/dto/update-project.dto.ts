@@ -9,10 +9,16 @@ import {
 import { CreateProjectDto } from './create-project.dto';
 import { ProjectStatus } from '../project.entity';
 import { whenSent } from '../../common/dto/patch';
+import { IsCurrency } from '../../common/currency/currency';
 
 /** description, startDate, endDate and budget can be cleared with `null`. */
 export class UpdateProjectDto extends PartialType(
-  OmitType(CreateProjectDto, ['title', 'clientId', 'status'] as const),
+  OmitType(CreateProjectDto, [
+    'title',
+    'clientId',
+    'status',
+    'currency',
+  ] as const),
 ) {
   @ValidateIf(whenSent)
   @IsString()
@@ -27,4 +33,9 @@ export class UpdateProjectDto extends PartialType(
   @ValidateIf(whenSent)
   @IsEnum(ProjectStatus)
   status?: ProjectStatus;
+
+  // Can be corrected, never cleared: the budget has to be in something.
+  @ValidateIf(whenSent)
+  @IsCurrency()
+  currency?: string;
 }

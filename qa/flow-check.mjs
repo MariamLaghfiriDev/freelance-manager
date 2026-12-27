@@ -397,8 +397,9 @@ async function fillInvoiceLines(page, lines) {
     const n = i + 1;
     await page.getByLabel(`Description, line ${n} *`, { exact: true }).fill(line.description);
     await page.getByLabel(`Quantity, line ${n} *`, { exact: true }).fill(String(line.quantity));
+    // The label names the invoice's currency (5.4): "Unit price (EUR), line 1 *".
     await page
-      .getByLabel(`Unit price (MAD), line ${n} *`, { exact: true })
+      .getByLabel(new RegExp(`^Unit price \\([A-Z]{3}\\), line ${n} \\*$`))
       .fill(String(line.unitPrice));
   }
 }
@@ -1596,6 +1597,7 @@ await step(page, "every page lines its title up with the logo", async () => {
     ["project", `${WEB}${projectPath}`],
     ["invoices", `${WEB}/invoices`],
     ["invoice", `${WEB}${invoicePath}`],
+    ["settings", `${WEB}/settings`],
   ];
 
   const report = [];
@@ -2814,6 +2816,139 @@ await step(page, "a brand-new account sees the empty state", async () => {
 }, { expected: /Failed to load resource.*429/i });
 await dismissToasts(page);
 
+// ----------------------------------------------------------------- 5.4
+// Each invoice keeps the currency it was made in. Its own account, so the
+// setting never moves anything the other steps look at.
+
+/** A second account in its own browser context, plus fetch with its token. */
+async function secondAccount(name) {
+  const account = { fullName: name, email: `${name.toLowerCase().replace(/\W+/g, "")}${stamp}@example.com`, password: "flowpass1" };
+  const ctx = await browser.newContext({ viewport: DESKTOP_VIEW });
+  const pg = await ctx.newPage();
+  const token = await registerSession(ctx, pg, account);
+  const call = async (method, path, body, auth = token) => {
+    const res = await fetch(`${API}${path}`, {
+      method,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth}` },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    return { status: res.status, data: text ? JSON.parse(text) : null };
+  };
+  return { account, ctx, pg, token, call };
+}
+const DESKTOP_VIEW = { width: 1440, height: 900 };
+const bodyText = (pg) => pg.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
+
+await step(page, "currency: a new setting changes new invoices, never old ones", async () => {
+  const { ctx, pg, call } = await secondAccount("Currency Check");
+  try {
+    // Before the change: a client, a project and a sent invoice, all MAD.
+    const client = (await call("POST", "/clients", { fullName: "Riad Currency" })).data;
+    const project = (await call("POST", "/projects", { title: "Riad site", clientId: client.id })).data;
+    const old = (await call("POST", "/invoices", {
+      clientId: client.id, projectId: project.id, dueDate: "2099-01-31", status: "sent",
+      items: [{ description: "Design", quantity: 1, unitPrice: 100 }],
+    })).data;
+    if (old.currency !== "MAD") throw new Error(`the first invoice is in ${old.currency}, not MAD`);
+
+    // Change the setting on the settings page.
+    await openPage(pg, `${WEB}/settings`);
+    await chooseOption(pg.getByLabel("Default currency *", { exact: true }), "EUR — Euro");
+    await pg.getByRole("button", { name: "Save currency", exact: true }).click();
+    const said = await toast(pg);
+    if (!/EUR/.test(said)) throw new Error(`saving the currency said "${said}"`);
+
+    // The old invoice, its print view and its project read as before.
+    await openPage(pg, `${WEB}/invoices/${old.id}`);
+    await invoiceNumberOn(pg);
+    let text = await bodyText(pg);
+    if (!text.includes("100.00 MAD") || text.includes("EUR")) {
+      throw new Error(`the old invoice no longer reads in MAD only: ${text.slice(0, 200)}`);
+    }
+    await openPage(pg, `${WEB}/invoices/${old.id}/print`);
+    text = await bodyText(pg);
+    if (!text.includes("100.00 MAD") || text.includes("EUR")) throw new Error("the old print view changed currency");
+
+    // A new invoice without a project starts in EUR, from the editor itself.
+    await openPage(pg, `${WEB}/invoices/new`);
+    const cur = pg.getByLabel("Currency", { exact: true });
+    if ((await cur.inputValue()) !== "EUR") throw new Error(`a new invoice starts in ${await cur.inputValue()}`);
+    // ...and on the MAD project it follows the project.
+    await chooseOption(pg.getByLabel("Client *", { exact: true }), "Riad Currency");
+    await chooseOption(pg.getByLabel("Project", { exact: true }), "Riad site");
+    if ((await cur.inputValue()) !== "MAD") throw new Error("an invoice on a MAD project does not start in MAD");
+    await chooseOption(pg.getByLabel("Project", { exact: true }), "No project");
+    await fillInvoiceLines(pg, [{ description: "Hosting", quantity: 1, unitPrice: 40 }]);
+    if ((await liveTotal(pg)).trim() !== "40.00 EUR") throw new Error(`the live total reads ${await liveTotal(pg)}`);
+    await pg.getByRole("button", { name: "Save and mark as sent", exact: true }).click();
+    await pg.waitForURL(/\/invoices\/[0-9a-f-]{36}$/, { timeout: 15000 });
+    const eurPath = new URL(pg.url()).pathname;
+    await invoiceNumberOn(pg);
+    await pg.getByText("40.00 EUR").first().waitFor({ timeout: 10000 }).catch(() => {});
+    text = await bodyText(pg);
+    if (!text.includes("40.00 EUR")) throw new Error("the new invoice does not read 40.00 EUR");
+
+    // Once sent, its currency is fixed in the editor.
+    await openPage(pg, `${WEB}${eurPath}/edit`);
+    if (!(await pg.getByLabel("Currency", { exact: true }).isDisabled())) {
+      throw new Error("a sent invoice's currency can still be changed");
+    }
+
+    // Totals across currencies are listed per currency, never added.
+    await openPage(pg, `${WEB}/dashboard`);
+    const owedTile = pg.locator("dl > div").filter({ has: pg.getByText("Still owed", { exact: true }) });
+    const owed = (await owedTile.innerText()).replace(/\s+/g, " ");
+    if (!owed.includes("100.00 MAD") || !owed.includes("40.00 EUR") || owed.includes("140.00")) {
+      throw new Error(`dashboard "Still owed" reads "${owed}"`);
+    }
+    await openPage(pg, `${WEB}/clients`);
+    const row = (await bodyText(pg));
+    if (!row.includes("100.00 MAD") || !row.includes("40.00 EUR")) throw new Error(`the clients list reads ${row.slice(0, 200)}`);
+
+    return `setting MAD -> EUR; old invoice and print still 100.00 MAD; new invoice 40.00 EUR (MAD when on the MAD project), fixed once sent; dashboard and clients list show "${owed}"`;
+  } finally {
+    await ctx.close();
+  }
+});
+await dismissToasts(page);
+
+await step(page, "settings: a new name shows at once, a new password keeps this session", async () => {
+  const { account, ctx, pg, token, call } = await secondAccount("Settings Check");
+  try {
+    await openPage(pg, `${WEB}/settings`);
+    await field(pg, "Full name").fill("Settings Renamed");
+    await pg.getByRole("button", { name: "Save name", exact: true }).click();
+    await pg.getByRole("banner").getByText("Settings Renamed").waitFor({ timeout: 6000 });
+    await dismissToasts(pg);
+
+    await field(pg, "Current password").fill(account.password);
+    await field(pg, "New password").fill("brand-new-pass");
+    await field(pg, "Repeat the new password").fill("brand-new-pass");
+    await pg.getByRole("button", { name: "Change password", exact: true }).click();
+    const said = await toast(pg);
+    if (!/Password changed/.test(said)) throw new Error(`changing the password said "${said}"`);
+
+    // This browser is still signed in, on the new token...
+    await openPage(pg, `${WEB}/dashboard`);
+    if (!/\/dashboard$/.test(new URL(pg.url()).pathname)) throw new Error(`after the change /dashboard went to ${pg.url()}`);
+    const fresh = await pg.evaluate(() => localStorage.getItem("token"));
+    if (fresh === token) throw new Error("the stored token did not change");
+    const cookie = (await ctx.cookies()).find((c) => c.name === "token")?.value;
+    if (cookie !== fresh) throw new Error("the cookie and localStorage hold different tokens");
+    // ...and the token from before the change is refused.
+    const before = await call("GET", "/auth/me");
+    const after = await call("GET", "/auth/me", null, fresh);
+    if (before.status !== 401 || after.status !== 200) {
+      throw new Error(`old token ${before.status}, new token ${after.status}`);
+    }
+    return "name in the top bar at once; after the password change the page stays signed in on a new token (cookie and localStorage agree), the old token gets 401";
+  } finally {
+    await ctx.close();
+  }
+});
+await dismissToasts(page);
+
 // ------------------------------------------------------------ 3.4 and 4.2
 // Phones: nothing may scroll sideways at 390px, and the tab bar replaces the
 // navigation that the top bar carries from `md` up.
@@ -2849,6 +2984,7 @@ await step(page, "phones: every signed-in page fits 390px", async () => {
     ["project", `${WEB}${projectPath}`],
     ["invoices", `${WEB}/invoices`],
     ["invoice", `${WEB}${invoicePath}`],
+    ["settings", `${WEB}/settings`],
   ];
 
   const widths = [];

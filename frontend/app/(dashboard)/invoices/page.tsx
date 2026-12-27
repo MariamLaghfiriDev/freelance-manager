@@ -25,6 +25,7 @@ interface Invoice {
   status: string;
   dueDate: string;
   totalAmount: number;
+  currency: string;
   client: { id: string; fullName: string } | null;
   project: { id: string; title: string } | null;
 }
@@ -203,7 +204,7 @@ export default function InvoicesPage() {
                   {late && <span className="sr-only"> — overdue</span>}
                 </span>
                 <span className="num text-right font-semibold whitespace-nowrap">
-                  {formatMoney(inv.totalAmount)}
+                  {formatMoney(inv.totalAmount, inv.currency)}
                 </span>
                 <span className="text-right md:text-left">
                   <span className={statusPill(inv.status)}>{statusLabel(inv.status)}</span>

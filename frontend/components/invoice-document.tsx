@@ -30,6 +30,8 @@ export interface InvoiceDocumentData {
   createdAt: string;
   dueDate: string;
   totalAmount: number;
+  /** The invoice's own currency, fixed when it was sent (roadmap 5.4). */
+  currency: string;
   notes: string | null;
   client: InvoiceClient | null;
   project: { title: string } | null;
@@ -119,17 +121,17 @@ export function InvoiceDocument({ invoice }: { invoice: InvoiceDocumentData }) {
             <span role="cell">
               {item.description}
               <span className="num mt-0.5 block text-[13px] text-ink-soft sm:hidden">
-                {formatQuantity(item.quantity)} × {formatMoney(item.unitPrice)}
+                {formatQuantity(item.quantity)} × {formatMoney(item.unitPrice, invoice.currency)}
               </span>
             </span>
             <span role="cell" className="num hidden text-right sm:block">
               {formatQuantity(item.quantity)}
             </span>
             <span role="cell" className="num hidden text-right sm:block">
-              {formatMoney(item.unitPrice)}
+              {formatMoney(item.unitPrice, invoice.currency)}
             </span>
             <span role="cell" className="num text-right font-semibold">
-              {formatMoney(item.total)}
+              {formatMoney(item.total, invoice.currency)}
             </span>
           </div>
         ))}
@@ -152,12 +154,12 @@ export function InvoiceDocument({ invoice }: { invoice: InvoiceDocumentData }) {
         <div className="w-full sm:w-auto sm:min-w-[260px]">
           <div className="flex justify-between py-1.5 text-sm text-ink-soft">
             <span>Subtotal</span>
-            <span className="num">{formatMoney(invoice.totalAmount)}</span>
+            <span className="num">{formatMoney(invoice.totalAmount, invoice.currency)}</span>
           </div>
           <div className="flex items-baseline justify-between gap-4 border-t-2 border-ink pt-2.5">
             <span className="font-semibold">Total due</span>
             <span className="num font-display text-2xl font-extrabold sm:text-[30px]">
-              {formatMoney(invoice.totalAmount)}
+              {formatMoney(invoice.totalAmount, invoice.currency)}
             </span>
           </div>
         </div>

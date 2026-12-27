@@ -16,6 +16,11 @@ export interface SessionUser {
   id: string;
   email: string;
   fullName: string;
+  /**
+   * What new projects and invoices default to (roadmap 5.4). Optional
+   * because a session saved before 5.4 has none until /auth/me refreshes it.
+   */
+  currency?: string;
 }
 
 export interface Session {
@@ -72,6 +77,18 @@ export function saveSession(token: string, user: SessionUser) {
   localStorage.setItem(TOKEN_KEY, token);
   localStorage.setItem(USER_KEY, JSON.stringify(user));
   document.cookie = `${TOKEN_KEY}=${token}; path=/; max-age=${COOKIE_MAX_AGE}`;
+  publish({ token, user });
+}
+
+/**
+ * Replace the stored user only (a refresh from /auth/me, a settings change),
+ * for the session that is still current. It never writes the token or the
+ * cookie: bringing back a cookie that was cleared would sign someone back in.
+ */
+export function saveUser(token: string, user: SessionUser) {
+  if (typeof window === "undefined") return;
+  if (localStorage.getItem(TOKEN_KEY) !== token) return;
+  localStorage.setItem(USER_KEY, JSON.stringify(user));
   publish({ token, user });
 }
 

@@ -7,6 +7,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { whenSent } from '../../common/dto/patch';
+import { IsCurrency } from '../../common/currency/currency';
 
 /** Either password field being sent means "change my password": both are then required. */
 const changingPassword = (o: UpdateMeDto): boolean =>
@@ -26,6 +27,11 @@ export class UpdateMeDto {
   @IsNotEmpty()
   @MaxLength(120)
   fullName?: string;
+
+  // What new projects and invoices start in. Existing ones keep theirs.
+  @ValidateIf(whenSent)
+  @IsCurrency()
+  currency?: string;
 
   @ValidateIf(changingPassword)
   @IsString()

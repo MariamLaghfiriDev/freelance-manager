@@ -5,7 +5,7 @@ const results = [];
 const stamp = Date.now();
 
 // Since roadmap 3.2 the limit is 120/min per route, with 5/min kept on
-// /auth/login and /auth/register (this script uses 4 and 2 of them). A repeat
+// /auth/login and /auth/register (this script uses 4 and 3 of them). A repeat
 // run inside the same minute can still trip the auth limit, so retry on 429.
 async function call(method, path, body, token, attempt = 0) {
   const res = await fetch(BASE + path, {
@@ -212,7 +212,7 @@ if (r.data?.id) await call('PATCH', `/invoices/${r.data.id}`, { status: 'paid' }
 // --- Dashboard
 r = await call('GET', '/dashboard', null, tokA);
 check('dashboard', r.status === 200, r);
-check('dashboard revenue is a number', typeof r.data?.totalRevenue === 'number', r.data);
+check('dashboard revenue is a list of { currency, amount } numbers (5.4)', Array.isArray(r.data?.revenue) && Array.isArray(r.data?.unpaid) && r.data.revenue.every((t) => typeof t.currency === 'string' && typeof t.amount === 'number'), r.data?.revenue);
 
 // Needs attention + active projects (4.3). Build something overdue and
 // something ending, then read them back.
@@ -456,8 +456,8 @@ check('the late invoice is now overdue', r.data?.status === 'overdue', r.data?.s
 r = await call('GET', `/clients?search=${encodeURIComponent(searchCompany)}`, null, tokA);
 const rowS = rows(r.data)[0];
 check('the client row counts its projects', rowS?.projectCount === 2, rowS);
-check('"still owed" sums the sent and overdue invoices only (180.50)', rowS?.owed === 180.5, rowS);
-check('"still owed" is a number, not text', typeof rowS?.owed === 'number', typeof rowS?.owed);
+check('"still owed" sums the sent and overdue invoices only (180.50 MAD)', JSON.stringify(rowS?.owed) === JSON.stringify([{ currency: 'MAD', amount: 180.5 }]), rowS?.owed);
+check('"still owed" amounts are numbers, not text', rowS?.owed?.every((t) => typeof t.amount === 'number'), rowS?.owed);
 check('the row still carries the fields the list showed before', rowS?.fullName === 'Salma Bennani' && rowS?.company === searchCompany, rowS);
 
 // Owed is per user: B lists their own client and sees none of A's money, even
@@ -465,7 +465,7 @@ check('the row still carries the fields the list showed before', rowS?.fullName 
 await call('POST', '/invoices', { clientId: clientB, dueDate: due, status: 'sent', items: owedItems(77) }, tokB);
 r = await call('GET', '/clients', null, tokB);
 const rowB = rows(r.data).find((c) => c.id === clientB);
-check("another user's list shows only their own owed total", rowB?.owed === 77, rowB);
+check("another user's list shows only their own owed total", JSON.stringify(rowB?.owed) === JSON.stringify([{ currency: 'MAD', amount: 77 }]), rowB?.owed);
 check("another user's list cannot see A's clients", rows(r.data).every((c) => c.id !== clientS), rows(r.data).map((c) => c.id));
 r = await call('GET', `/clients?search=${encodeURIComponent(searchCompany)}`, null, tokB);
 check("another user's search cannot reach A's clients", r.status === 200 && rows(r.data).length === 0, r.data);
@@ -474,7 +474,7 @@ check("another user cannot open A's client page -> 404", r.status === 404, r);
 
 r = await call('GET', '/clients?page=1&limit=1', null, tokA);
 check('the clients list still paginates', r.status === 200 && rows(r.data).length === 1 && r.data?.limit === 1, r.data);
-check('a client with no projects or invoices reads 0, not null', rows(r.data).every((c) => typeof c.projectCount === 'number' && typeof c.owed === 'number'), rows(r.data));
+check('a client with no projects or invoices reads 0 and an empty owed list, not null', rows(r.data).every((c) => typeof c.projectCount === 'number' && Array.isArray(c.owed)), rows(r.data));
 
 // --- PATCH null clears an optional field, and never a required one (3.12)
 r = await call('POST', '/clients', { fullName: 'Nullable Nancy', phone: '+212 600 000', notes: 'temporary' }, tokA);
@@ -539,6 +539,76 @@ for (const [quantity, why] of [[1.234, 'more than 2 decimals'], [0, 'zero'], [-1
 r = await call('GET', `/invoices/${invU}`, null, tokA);
 check('a whole-number quantity still reads as the number 1', r.data?.items?.[0]?.quantity === 1, r.data?.items);
 await call('DELETE', `/invoices/${invF}`, null, tokA);
+
+// --- Currencies (roadmap 5.4), as a fresh user so the setting moves nothing else
+r = await call('POST', '/auth/register', { fullName: 'Cleo', email: `cleo${stamp}@test.com`, password: 'secret123' });
+const tokC = r.data?.token;
+check('register C', !!tokC, r);
+r = await call('GET', '/auth/me', null, tokC);
+check('a new account defaults to MAD', r.data?.currency === 'MAD', r.data);
+for (const [bad, why] of [['XYZ', 'not a listed code'], ['eur', 'lower case'], [null, 'null']]) {
+  r = await call('PATCH', '/users/me', { currency: bad }, tokC);
+  check(`currency setting ${JSON.stringify(bad)} (${why}) -> 400`, r.status === 400, r);
+}
+r = await call('POST', '/clients', { fullName: 'Currency Client' }, tokC);
+const clientC = r.data?.id;
+r = await call('POST', '/projects', { title: 'Made in MAD', clientId: clientC, budget: 1000 }, tokC);
+const projMad = r.data?.id;
+check('a project starts in the account currency (MAD)', r.data?.currency === 'MAD', r.data);
+const lineC = (unitPrice) => [{ description: 'Work', quantity: 1, unitPrice }];
+r = await call('POST', '/invoices', { clientId: clientC, projectId: projMad, dueDate: due, status: 'sent', items: lineC(100) }, tokC);
+const invOld = r.data?.id;
+check('an invoice made now is in MAD', r.data?.currency === 'MAD', r.data);
+
+r = await call('PATCH', '/users/me', { currency: 'EUR' }, tokC);
+check('change the setting to EUR', r.status === 200 && r.data?.user?.currency === 'EUR', r);
+r = await call('GET', '/auth/me', null, tokC);
+check('/auth/me reads the new setting', r.data?.currency === 'EUR', r.data);
+r = await call('GET', `/invoices/${invOld}`, null, tokC);
+check('the old invoice is still in MAD after the change', r.data?.currency === 'MAD' && r.data?.totalAmount === 100, r.data);
+r = await call('GET', `/projects/${projMad}`, null, tokC);
+check('the old project is still in MAD', r.data?.currency === 'MAD', r.data);
+
+r = await call('POST', '/invoices', { clientId: clientC, dueDate: due, status: 'sent', items: lineC(40) }, tokC);
+const invEur = r.data?.id;
+check('a new invoice without a project takes the setting (EUR)', r.data?.currency === 'EUR', r.data);
+r = await call('POST', '/invoices', { clientId: clientC, projectId: projMad, dueDate: due, items: lineC(5) }, tokC);
+check("a new invoice on a MAD project takes the project's MAD", r.data?.currency === 'MAD', r.data);
+const invDraft = r.data?.id;
+r = await call('POST', '/invoices', { clientId: clientC, projectId: projMad, currency: 'USD', dueDate: due, status: 'sent', items: lineC(30) }, tokC);
+check('an invoice can name its own currency (USD on a MAD project)', r.data?.currency === 'USD', r.data);
+r = await call('POST', '/projects', { title: 'Made in EUR', clientId: clientC }, tokC);
+check('a new project takes the setting (EUR)', r.data?.currency === 'EUR', r.data);
+r = await call('POST', '/projects', { title: 'Bad', clientId: clientC, currency: 'BTC' }, tokC);
+check('a project in an unlisted currency -> 400', r.status === 400, r);
+r = await call('POST', '/invoices', { clientId: clientC, currency: 'BTC', dueDate: due, items: lineC(1) }, tokC);
+check('an invoice in an unlisted currency -> 400', r.status === 400, r);
+
+r = await call('PATCH', `/invoices/${invDraft}`, { currency: 'GBP' }, tokC);
+check("a draft's currency can change", r.status === 200 && r.data?.currency === 'GBP', r.data);
+r = await call('PATCH', `/invoices/${invEur}`, { currency: 'USD' }, tokC);
+check("a sent invoice's currency cannot change (400)", r.status === 400, r);
+r = await call('PATCH', `/invoices/${invEur}`, { currency: 'EUR', notes: 'same currency' }, tokC);
+check('a sent invoice saved with its own currency is fine', r.status === 200 && r.data?.currency === 'EUR', r);
+
+r = await call('GET', '/dashboard', null, tokC);
+const unpaidC = r.data?.unpaid ?? [];
+check('dashboard unpaid is one amount per currency, never added',
+  JSON.stringify(unpaidC) === JSON.stringify([{ currency: 'EUR', amount: 40 }, { currency: 'MAD', amount: 100 }, { currency: 'USD', amount: 30 }]), unpaidC);
+check('dashboard revenue is an empty list with nothing paid', Array.isArray(r.data?.revenue) && r.data.revenue.length === 0, r.data?.revenue);
+r = await call('PATCH', `/invoices/${invOld}`, { status: 'paid' }, tokC);
+r = await call('GET', '/dashboard', null, tokC);
+check('a paid MAD invoice shows as MAD revenue', JSON.stringify(r.data?.revenue) === JSON.stringify([{ currency: 'MAD', amount: 100 }]), r.data?.revenue);
+r = await call('GET', '/clients', null, tokC);
+const owedC = rows(r.data).find((c) => c.id === clientC)?.owed;
+check('client "still owed" is per currency', JSON.stringify(owedC) === JSON.stringify([{ currency: 'EUR', amount: 40 }, { currency: 'USD', amount: 30 }]), owedC);
+r = await call('GET', `/projects/${projMad}/summary`, null, tokC);
+check('the budget bar counts only the project currency', r.data?.currency === 'MAD' && r.data?.invoiced === 100 && r.data?.paid === 100, r.data);
+check('other currencies are listed beside the budget, not added',
+  JSON.stringify(r.data?.otherCurrencies) === JSON.stringify([{ currency: 'USD', invoiced: 30, paid: 0 }]), r.data?.otherCurrencies);
+r = await call('PATCH', `/projects/${projMad}`, { currency: null }, tokC);
+check("a project's currency cannot be cleared (400)", r.status === 400, r);
+await call('DELETE', `/clients/${clientC}`, null, tokC);
 
 // --- Cleanup cascade
 r = await call('DELETE', `/clients/${clientA}`, null, tokA);
