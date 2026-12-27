@@ -27,18 +27,13 @@ All issues below marked ✅ are fixed on this branch.
 
 - **Static checks:** `tsc`, ESLint and Jest on both apps.
 - **Live API:** the backend ran against a real PostgreSQL 16 database. [`qa/smoke.mjs`](qa/smoke.mjs) calls every endpoint as two separate users and tries the risky cases: cross-user access, malformed IDs, bad filters and invoice numbering.
-- **Browser:** [`qa/browser.py`](qa/browser.py) (Playwright/Chromium) checks the following:
-  - the landing page on desktop (1440px) and mobile (390px), plus reduced motion, keyboard focus, horizontal overflow and that every internal link resolves;
-  - register → dashboard → sign out → wrong password → sign in;
-  - the route guard and the 404 page;
-  - the message shown when the API is down;
-  - JavaScript console errors.
+- **Browser:** [`qa/flow-check.mjs`](qa/flow-check.mjs) (Playwright, using the installed Chrome) runs the main flow against the running app: register, sign in and out, clients, projects, tasks, expenses and invoices, with screenshots in `qa/screenshots/`.
 
 Run them yourself:
 
 ```bash
 node qa/smoke.mjs http://localhost:3001      # API must be running
-python3 qa/browser.py                        # API + frontend must be running (pip install playwright)
+node qa/flow-check.mjs                       # API + frontend must be running
 ```
 
 ---

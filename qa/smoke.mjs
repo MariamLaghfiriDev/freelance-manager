@@ -5,7 +5,7 @@ const results = [];
 const stamp = Date.now();
 
 // Since roadmap 3.2 the limit is 120/min per route, with 5/min kept on
-// /auth/login and /auth/register (this script uses 3 and 2 of them). A repeat
+// /auth/login and /auth/register (this script uses 4 and 2 of them). A repeat
 // run inside the same minute can still trip the auth limit, so retry on 429.
 async function call(method, path, body, token, attempt = 0) {
   const res = await fetch(BASE + path, {
@@ -58,7 +58,8 @@ const emailA = `alice${stamp}@test.com`;
 r = await call('POST', '/auth/register', { fullName: 'Alice', email: emailA, password: 'secret123' });
 check('register A', r.status === 201 && r.data.token, r);
 const tokA = r.data.token;
-r = await call('POST', '/auth/register', { fullName: 'Bob', email: `bob${stamp}@test.com`, password: 'secret123' });
+const emailB = `bob${stamp}@test.com`;
+r = await call('POST', '/auth/register', { fullName: 'Bob', email: emailB, password: 'secret123' });
 const tokB = r.data.token;
 check('register B', !!tokB, r);
 r = await call('POST', '/auth/register', { fullName: 'Alice2', email: emailA.toUpperCase(), password: 'secret123' });
@@ -70,6 +71,33 @@ check('login ok', r.status === 201 && r.data.token, r);
 check('login response does not leak password hash', !JSON.stringify(r.data).includes('$2b$'), r.data);
 r = await call('GET', '/clients');
 check('protected route without token -> 401', r.status === 401, r);
+
+// --- Own account (roadmap 5.1)
+r = await call('GET', '/auth/me', null, tokA);
+check('GET /auth/me returns the signed-in user', r.status === 200 && r.data?.email === emailA && r.data?.fullName === 'Alice', r);
+check('GET /auth/me does not leak the password hash', !('password' in (r.data ?? {})) && !JSON.stringify(r.data).includes('$2b$'), r.data);
+r = await call('GET', '/auth/me');
+check('GET /auth/me without a token -> 401', r.status === 401, r);
+r = await call('PATCH', '/users/me', { fullName: '  Bob Builder  ' }, tokB);
+check('PATCH /users/me renames (trimmed), only that user', r.status === 200 && r.data?.fullName === 'Bob Builder' && r.data?.email === emailB, r);
+r = await call('GET', '/auth/me', null, tokA);
+check("renaming B leaves A's name alone", r.data?.fullName === 'Alice', r.data);
+r = await call('PATCH', '/users/me', { fullName: null }, tokB);
+check('PATCH /users/me fullName: null -> 400', r.status === 400, r);
+r = await call('PATCH', '/users/me', { email: 'other@test.com' }, tokB);
+check('PATCH /users/me does not take an email (400)', r.status === 400, r);
+r = await call('PATCH', '/users/me', { newPassword: 'brand-new-1' }, tokB);
+check('a new password without the current one -> 400', r.status === 400, r);
+r = await call('PATCH', '/users/me', { currentPassword: 'secret123', newPassword: 'short' }, tokB);
+check('a new password shorter than 8 -> 400', r.status === 400, r);
+r = await call('PATCH', '/users/me', { currentPassword: 'wrong-one', newPassword: 'brand-new-1' }, tokB);
+check('a wrong current password -> 400 (not 401, which signs the user out)', r.status === 400, r);
+r = await call('PATCH', '/users/me', { currentPassword: 'secret123', newPassword: 'brand-new-1' }, tokB);
+check('change password with the right current one', r.status === 200 && !JSON.stringify(r.data).includes('$2b$'), r);
+r = await call('POST', '/auth/login', { email: emailB, password: 'secret123' });
+check('the old password no longer signs in', r.status === 401, r);
+r = await call('POST', '/auth/login', { email: emailB, password: 'brand-new-1' });
+check('the new password signs in', r.status === 201 && r.data?.token && r.data?.user?.fullName === 'Bob Builder', r);
 
 // --- Clients
 r = await call('POST', '/clients', { fullName: 'Acme Corp', email: 'acme@x.com', company: 'Acme' }, tokA);

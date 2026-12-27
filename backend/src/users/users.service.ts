@@ -1,7 +1,15 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import * as bcrypt from 'bcrypt';
 import { User } from './user.entity';
+import { UpdateMeDto } from './dto/update-me.dto';
+
+export const BCRYPT_ROUNDS = 10;
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
@@ -38,6 +46,29 @@ export class UsersService {
       ...data,
       email: data.email ? normalizeEmail(data.email) : data.email,
     });
+    return this.usersRepository.save(user);
+  }
+
+  /**
+   * Name and password change for the signed-in account. A wrong current
+   * password is a 400, not a 401: the frontend treats any 401 as an expired
+   * session and signs the user out.
+   */
+  async updateMe(id: string, dto: UpdateMeDto): Promise<User> {
+    const user = await this.usersRepository
+      .createQueryBuilder('user')
+      .addSelect('user.password')
+      .where('user.id = :id', { id })
+      .getOne();
+    if (!user) throw new NotFoundException('User not found');
+
+    if (dto.newPassword !== undefined && dto.currentPassword !== undefined) {
+      const ok = await bcrypt.compare(dto.currentPassword, user.password);
+      if (!ok) throw new BadRequestException('Current password is incorrect');
+      user.password = await bcrypt.hash(dto.newPassword, BCRYPT_ROUNDS);
+    }
+    if (dto.fullName !== undefined) user.fullName = dto.fullName;
+
     return this.usersRepository.save(user);
   }
 }
