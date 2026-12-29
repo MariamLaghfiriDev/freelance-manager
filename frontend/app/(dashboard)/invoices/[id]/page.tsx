@@ -108,6 +108,7 @@ export default function InvoiceDetailPage({
   const [missing, setMissing] = useState(false);
   const [savingStatus, setSavingStatus] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmUnpaid, setConfirmUnpaid] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
@@ -139,7 +140,11 @@ export default function InvoiceDetailPage({
       .catch(() => setOthers([]));
   }, [id]);
 
-  /** PATCH the status and keep the response, so the page never reloads. */
+  /**
+   * PATCH the status and keep the response, so the page never reloads. The
+   * toast names the status that came back: "Mark as unpaid" asks for sent and
+   * the API answers overdue when the due date has passed.
+   */
   async function saveStatus(status: string) {
     if (!id) return;
     setSavingStatus(true);
@@ -151,11 +156,12 @@ export default function InvoiceDetailPage({
           row.id === id ? { ...row, status: res.data.status } : row,
         ),
       );
-      toast.success(`Invoice marked as ${statusLabel(status).toLowerCase()}`);
+      toast.success(`Invoice marked as ${statusLabel(res.data.status).toLowerCase()}`);
     } catch (err) {
       showApiError(err, "Failed to change the status");
     } finally {
       setSavingStatus(false);
+      setConfirmUnpaid(false);
     }
   }
 
@@ -191,6 +197,8 @@ export default function InvoiceDetailPage({
   }
 
   const next = NEXT_STATUS[invoice.status];
+  // Paid is locked (roadmap 5.5): no Edit, no Delete, one way back.
+  const paid = invoice.status === "paid";
 
   return (
     <div className="space-y-6">
@@ -225,12 +233,22 @@ export default function InvoiceDetailPage({
                   {savingStatus ? "Saving…" : next.label}
                 </button>
               )}
-              <Link
-                href={`/invoices/${invoice.id}/edit`}
-                className={SECONDARY_BUTTON}
-              >
-                Edit
-              </Link>
+              {paid ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmUnpaid(true)}
+                  className={SECONDARY_BUTTON}
+                >
+                  Mark as unpaid
+                </button>
+              ) : (
+                <Link
+                  href={`/invoices/${invoice.id}/edit`}
+                  className={SECONDARY_BUTTON}
+                >
+                  Edit
+                </Link>
+              )}
               <Link
                 href={`/invoices/${invoice.id}/print`}
                 target="_blank"
@@ -238,13 +256,15 @@ export default function InvoiceDetailPage({
               >
                 Print
               </Link>
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(true)}
-                className="inline-flex h-11 shrink-0 items-center rounded-[9px] border border-rule bg-paper px-4 text-[15px] font-semibold text-due hover:bg-due-soft"
-              >
-                Delete
-              </button>
+              {!paid && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="inline-flex h-11 shrink-0 items-center rounded-[9px] border border-rule bg-paper px-4 text-[15px] font-semibold text-due hover:bg-due-soft"
+                >
+                  Delete
+                </button>
+              )}
             </>
           }
         />
@@ -303,6 +323,19 @@ export default function InvoiceDetailPage({
           <InvoiceDocument invoice={invoice} />
         </article>
       </div>
+
+      {confirmUnpaid && (
+        <ConfirmDialog
+          title="Mark as unpaid"
+          message={`${invoice.invoiceNumber} goes back to sent (overdue if its due date has passed) and can be edited and deleted again.`}
+          confirmLabel="Mark as unpaid"
+          busyLabel="Saving…"
+          tone="neutral"
+          busy={savingStatus}
+          onCancel={() => setConfirmUnpaid(false)}
+          onConfirm={() => saveStatus("sent")}
+        />
+      )}
 
       {confirmDelete && (
         <ConfirmDialog

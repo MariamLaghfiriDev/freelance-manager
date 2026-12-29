@@ -14,6 +14,8 @@ export function ConfirmDialog({
   title,
   message,
   confirmLabel = "Delete",
+  busyLabel = "Deleting…",
+  tone = "danger",
   busy = false,
   onCancel,
   onConfirm,
@@ -21,9 +23,13 @@ export function ConfirmDialog({
   title: string;
   message: string;
   confirmLabel?: string;
+  busyLabel?: string;
+  /** Red for what can't be undone; ink for a reversible step (5.5). */
+  tone?: "danger" | "neutral";
   busy?: boolean;
   onCancel: () => void;
-  onConfirm: () => void;
+  /** Leave out to only explain something: the dialog then offers Close. */
+  onConfirm?: () => void;
 }) {
   const titleId = useId();
   const messageId = useId();
@@ -64,16 +70,18 @@ export function ConfirmDialog({
             disabled={busy}
             className="h-11 rounded-[9px] border border-rule bg-paper px-4 text-sm font-semibold text-ink-soft transition-colors hover:text-ink disabled:opacity-60"
           >
-            Cancel
+            {onConfirm ? "Cancel" : "Close"}
           </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={busy}
-            className="h-11 rounded-[9px] bg-due px-4 text-sm font-semibold text-paper transition-opacity hover:opacity-90 disabled:opacity-60"
-          >
-            {busy ? "Deleting…" : confirmLabel}
-          </button>
+          {onConfirm && (
+            <button
+              type="button"
+              onClick={onConfirm}
+              disabled={busy}
+              className={`h-11 rounded-[9px] px-4 text-sm font-semibold text-paper transition-opacity hover:opacity-90 disabled:opacity-60 ${tone === "danger" ? "bg-due" : "bg-ink"}`}
+            >
+              {busy ? busyLabel : confirmLabel}
+            </button>
+          )}
         </div>
       </div>
     </div>

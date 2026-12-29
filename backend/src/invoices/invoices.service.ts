@@ -14,6 +14,7 @@ import { ClientsService } from '../clients/clients.service';
 import { ProjectsService } from '../projects/projects.service';
 import { lineAmount, roundMoney } from '../common/utils/money';
 import { DEFAULT_CURRENCY } from '../common/currency/currency';
+import { assertDeletable, checkPatch } from './invoice-lock';
 import { Project } from '../projects/project.entity';
 import { PaginatedResult } from '../common/dto/pagination.dto';
 import { InvoiceListQueryDto } from '../common/dto/list-query.dto';
@@ -235,7 +236,10 @@ export class InvoicesService {
     dto: UpdateInvoiceDto,
   ): Promise<Invoice> {
     const invoice = await this.findOne(userId, id);
+    // Paid is locked; the one move out is back to unpaid (roadmap 5.5).
+    const status = checkPatch(invoice.status, dto);
     const { items, ...scalar } = dto;
+    if (status !== undefined) scalar.status = status;
 
     // A sent invoice is a bill someone has: its currency is part of it.
     if (
@@ -272,11 +276,21 @@ export class InvoicesService {
       );
     });
 
+    // Marked as unpaid after its due date: overdue, by the same rule (and
+    // the same clock, the database's) as every other sent invoice.
+    if (
+      invoice.status === InvoiceStatus.PAID &&
+      status === InvoiceStatus.SENT
+    ) {
+      await this.refreshOverdue(userId);
+    }
+
     return this.findOne(userId, id);
   }
 
   async remove(userId: string, id: string): Promise<void> {
     const invoice = await this.findOne(userId, id);
+    assertDeletable(invoice.status);
     await this.invoicesRepository.remove(invoice);
   }
 }

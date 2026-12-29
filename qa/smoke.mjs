@@ -49,6 +49,16 @@ function check(name, cond, detail) {
 
 const due = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
 
+// Paid invoices block deleting their client (5.5): cleanup marks them unpaid
+// first, the way a person would.
+async function deleteClient(id, token) {
+  const res = await call('GET', `/invoices?clientId=${id}&status=paid&limit=100`, null, token);
+  for (const invoice of rows(res.data)) {
+    await call('PATCH', `/invoices/${invoice.id}`, { status: 'sent' }, token);
+  }
+  return call('DELETE', `/clients/${id}`, null, token);
+}
+
 // --- Root / health
 let r = await call('GET', '/');
 check('GET / responds 200 (health)', r.status === 200, r);
@@ -201,6 +211,43 @@ r = await call('GET', '/invoices?status=draft', null, tokA);
 check('filter invoices by status', r.status === 200 && rows(r.data).every((i) => i.status === 'draft'), r.data);
 r = await call('PATCH', `/invoices/${invA}`, { status: 'paid' }, tokA);
 check('mark invoice paid', r.status === 200, r);
+
+// --- A paid invoice is locked (roadmap 5.5)
+const locked = (res) => res.status === 400 && /paid and locked/.test(JSON.stringify(res.data));
+for (const [what, body] of [
+  ['its lines', { items: [{ description: 'Extra', quantity: 1, unitPrice: 5 }] }],
+  ['its notes', { notes: 'changed after payment' }],
+  ['its due date', { dueDate: '2099-12-31' }],
+  ['its client', { clientId: clientA }],
+  ['its project', { projectId: null }],
+  ['its currency', { currency: 'EUR' }],
+  ['its status and lines together', { status: 'sent', items: [{ description: 'Sneaky', quantity: 1, unitPrice: 1 }] }],
+]) {
+  r = await call('PATCH', `/invoices/${invA}`, body, tokA);
+  check(`a paid invoice refuses a change to ${what} (400, says why)`, locked(r), r);
+}
+r = await call('PATCH', `/invoices/${invA}`, { status: 'draft' }, tokA);
+check('paid -> draft is refused (400)', r.status === 400, r);
+r = await call('DELETE', `/invoices/${invA}`, null, tokA);
+check("a paid invoice can't be deleted (400, says why)", r.status === 400 && /can't be deleted/.test(JSON.stringify(r.data)), r);
+r = await call('DELETE', `/clients/${clientA}`, null, tokA);
+check('a client with a paid invoice cannot be deleted (400)', r.status === 400 && /paid invoice/.test(JSON.stringify(r.data)), r);
+r = await call('DELETE', `/projects/${projA}`, null, tokA);
+check('a project with a paid invoice cannot be deleted (400)', r.status === 400 && /paid invoice/.test(JSON.stringify(r.data)), r);
+r = await call('GET', `/invoices/${invA}`, null, tokA);
+check('after all that the paid invoice is untouched', r.data?.status === 'paid' && r.data?.totalAmount === 200.3 && r.data?.items?.length === 2 && r.data?.projectId === projA, r.data);
+r = await call('PATCH', `/invoices/${invA}`, { status: 'sent' }, tokA);
+check('"Mark as unpaid" sends it back to sent when not yet due', r.status === 200 && r.data?.status === 'sent', r.data);
+r = await call('PATCH', `/invoices/${invA}`, { notes: 'unlocked again' }, tokA);
+check('once unpaid it can be edited again', r.status === 200 && r.data?.notes === 'unlocked again', r);
+r = await call('POST', '/invoices', { clientId: clientA, dueDate: '2020-01-31', status: 'paid', items: [{ description: 'Old job', quantity: 1, unitPrice: 50 }] }, tokA);
+const invPastDue = r.data?.id;
+r = await call('PATCH', `/invoices/${invPastDue}`, { status: 'sent' }, tokA);
+check('"Mark as unpaid" past the due date lands on overdue', r.status === 200 && r.data?.status === 'overdue', r.data);
+r = await call('PATCH', `/invoices/${invPastDue}`, { items: [{ description: 'Old job', quantity: 2, unitPrice: 50 }] }, tokA);
+check('an overdue invoice stays editable', r.status === 200 && r.data?.totalAmount === 100, r.data);
+r = await call('DELETE', `/invoices/${invPastDue}`, null, tokA);
+check('and deletable', r.status === 204, r);
 // delete then create: number reuse
 r = await call('POST', '/invoices', inv, tokA);
 const inv2 = r.data?.id;
@@ -413,7 +460,7 @@ r = await call('GET', `/invoices?clientId=${clientIC}`, null, tokB);
 check("another user's clientId on the invoices list -> 404, never counts", r.status === 404, r);
 r = await call('GET', `/invoices?projectId=${projIC}`, null, tokB);
 check("another user's projectId on the invoices list -> 404, never counts", r.status === 404, r);
-await call('DELETE', `/clients/${clientIC}`, null, tokA);
+await deleteClient(clientIC, tokA);
 
 // --- Clients list: search, project count and "still owed" (4.4)
 const searchCompany = `Atlas Industries ${stamp}`;
@@ -608,14 +655,14 @@ check('other currencies are listed beside the budget, not added',
   JSON.stringify(r.data?.otherCurrencies) === JSON.stringify([{ currency: 'USD', invoiced: 30, paid: 0 }]), r.data?.otherCurrencies);
 r = await call('PATCH', `/projects/${projMad}`, { currency: null }, tokC);
 check("a project's currency cannot be cleared (400)", r.status === 400, r);
-await call('DELETE', `/clients/${clientC}`, null, tokC);
+await deleteClient(clientC, tokC);
 
 // --- Cleanup cascade
-r = await call('DELETE', `/clients/${clientA}`, null, tokA);
-check('delete client -> 204', r.status === 204, r);
-await call('DELETE', `/clients/${clientS}`, null, tokA);
-await call('DELETE', `/clients/${clientT}`, null, tokA);
-await call('DELETE', `/clients/${clientSum}`, null, tokA);
+r = await deleteClient(clientA, tokA);
+check('delete client (its paid invoices marked unpaid first) -> 204', r.status === 204, r);
+await deleteClient(clientS, tokA);
+await deleteClient(clientT, tokA);
+await deleteClient(clientSum, tokA);
 
 const failed = results.filter((x) => !x.pass);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

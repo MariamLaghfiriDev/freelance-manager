@@ -481,6 +481,7 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
   }
 
   const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
+  const paidInvoiceCount = invoices.filter((i) => i.status === "paid").length;
   const doneCount = tasks.filter((t) => t.status === "done").length;
   // What is left to do comes first; what is finished settles underneath.
   const orderedTasks = [
@@ -859,7 +860,16 @@ export default function ProjectDetailPage({ params }: PageProps<"/projects/[id]"
         />
       )}
 
-      {confirmDeleteProject && (
+      {/* Deleting a project unlinks its invoices, which would change a paid
+          one (5.5): explained instead of offered. The API refuses too. */}
+      {confirmDeleteProject && paidInvoiceCount > 0 && (
+        <ConfirmDialog
+          title="This project can't be deleted"
+          message={`${project.title} has ${paidInvoiceCount === 1 ? "1 paid invoice" : `${paidInvoiceCount} paid invoices`}, and deleting the project would change ${paidInvoiceCount === 1 ? "it" : "them"}. Mark ${paidInvoiceCount === 1 ? "it" : "them"} as unpaid first if this project really has to go.`}
+          onCancel={() => setConfirmDeleteProject(false)}
+        />
+      )}
+      {confirmDeleteProject && paidInvoiceCount === 0 && (
         <ConfirmDialog
           title="Delete project"
           message={`Delete ${project.title}? Its tasks and expenses will be deleted too, and its invoices will no longer be linked to a project. This can't be undone.`}

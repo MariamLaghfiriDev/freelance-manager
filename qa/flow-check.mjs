@@ -2949,6 +2949,86 @@ await step(page, "settings: a new name shows at once, a new password keeps this 
 });
 await dismissToasts(page);
 
+// ----------------------------------------------------------------- 5.5
+// A paid invoice is locked; "Mark as unpaid" is the one way back.
+
+await step(page, "a paid invoice is locked: no Edit or Delete, and Mark as unpaid asks first", async () => {
+  const { ctx, pg, call } = await secondAccount("Lock Check");
+  try {
+    const client = (await call("POST", "/clients", { fullName: "Dar Locked" })).data;
+    const project = (await call("POST", "/projects", { title: "Locked site", clientId: client.id })).data;
+    const inv = (await call("POST", "/invoices", {
+      clientId: client.id, projectId: project.id, dueDate: "2099-01-31", status: "sent",
+      items: [{ description: "Build", quantity: 1, unitPrice: 300 }],
+    })).data;
+    const header = pg.locator("main").first();
+    const editLink = () => header.getByRole("link", { name: "Edit", exact: true });
+    const deleteButton = () => header.getByRole("button", { name: "Delete", exact: true });
+    const unpaidButton = () => header.getByRole("button", { name: "Mark as unpaid", exact: true });
+
+    // Sent: editable, and the editor says the client may have this version.
+    await openPage(pg, `${WEB}/invoices/${inv.id}/edit`);
+    await pg.getByRole("note").filter({ hasText: "already been sent" }).waitFor({ timeout: 10000 });
+
+    // Paid from the page: Edit and Delete go, Mark as unpaid comes.
+    await openPage(pg, `${WEB}/invoices/${inv.id}`);
+    await invoiceNumberOn(pg);
+    if (!(await editLink().count()) || !(await deleteButton().count())) throw new Error("a sent invoice has no Edit or Delete");
+    await header.getByRole("button", { name: "Mark as paid", exact: true }).click();
+    await unpaidButton().waitFor({ timeout: 10000 });
+    if (await editLink().count()) throw new Error("a paid invoice still offers Edit");
+    if (await deleteButton().count()) throw new Error("a paid invoice still offers Delete");
+
+    // The edit address, typed in, explains instead of opening the editor.
+    await openPage(pg, `${WEB}/invoices/${inv.id}/edit`);
+    await pg.getByRole("heading", { name: /is paid and locked/ }).waitFor({ timeout: 10000 });
+    if (await pg.getByRole("button", { name: "Save changes" }).count()) throw new Error("the locked edit page still has Save changes");
+
+    // Its client and its project explain why they can't be deleted.
+    for (const [path, title] of [[`/clients/${client.id}`, "This client can't be deleted"], [`/projects/${project.id}`, "This project can't be deleted"]]) {
+      await openPage(pg, `${WEB}${path}`);
+      await pg.getByRole("heading", { level: 1 }).waitFor({ timeout: 10000 });
+      await header.getByRole("button", { name: "Delete", exact: true }).first().click();
+      const dialog = pg.getByRole("dialog");
+      await dialog.getByText(title).waitFor({ timeout: 5000 });
+      if (await dialog.getByRole("button", { name: "Delete" }).count()) throw new Error(`${title}, yet the dialog offers Delete`);
+      await dialog.getByRole("button", { name: "Close", exact: true }).click();
+      await dialog.waitFor({ state: "detached", timeout: 5000 });
+    }
+
+    // Mark as unpaid: Cancel keeps it paid, confirming makes it sent again.
+    await openPage(pg, `${WEB}/invoices/${inv.id}`);
+    await unpaidButton().click();
+    let dialog = pg.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    if ((await call("GET", `/invoices/${inv.id}`)).data.status !== "paid") throw new Error("Cancel changed the status");
+    await unpaidButton().click();
+    dialog = pg.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Mark as unpaid", exact: true }).click();
+    await editLink().waitFor({ timeout: 10000 });
+    const said = await toast(pg);
+    if ((await call("GET", `/invoices/${inv.id}`)).data.status !== "sent") throw new Error("Mark as unpaid did not make it sent");
+    if (!(await deleteButton().count())) throw new Error("Delete did not come back");
+
+    // Past its due date, the way back lands on overdue.
+    const late = (await call("POST", "/invoices", {
+      clientId: client.id, dueDate: "2020-01-31", status: "paid",
+      items: [{ description: "Old job", quantity: 1, unitPrice: 50 }],
+    })).data;
+    await openPage(pg, `${WEB}/invoices/${late.id}`);
+    await unpaidButton().click();
+    await pg.getByRole("dialog").getByRole("button", { name: "Mark as unpaid", exact: true }).click();
+    await editLink().waitFor({ timeout: 10000 });
+    const lateStatus = (await call("GET", `/invoices/${late.id}`)).data.status;
+    if (lateStatus !== "overdue") throw new Error(`a late invoice marked as unpaid is ${lateStatus}`);
+
+    return `sent: editable with the note; paid: no Edit/Delete, edit URL explains, client and project explain; unpaid: Cancel keeps paid, confirm -> sent ("${said}"), past due -> overdue`;
+  } finally {
+    await ctx.close();
+  }
+});
+await dismissToasts(page);
+
 // ------------------------------------------------------------ 3.4 and 4.2
 // Phones: nothing may scroll sideways at 390px, and the tab bar replaces the
 // navigation that the top bar carries from `md` up.

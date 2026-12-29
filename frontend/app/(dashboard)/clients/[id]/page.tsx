@@ -132,6 +132,7 @@ export default function ClientDetailPage({ params }: PageProps<"/clients/[id]">)
         .map((i) => ({ amount: i.totalAmount, currency: i.currency })),
     );
   const paid = totalsOf((s) => s === "paid");
+  const paidCount = invoices.filter((i) => i.status === "paid").length;
   const owed = totalsOf((s) => s === "sent" || s === "overdue");
 
   return (
@@ -294,7 +295,17 @@ export default function ClientDetailPage({ params }: PageProps<"/clients/[id]">)
         />
       )}
 
-      {confirmDelete && (
+      {/* Deleting a client deletes its invoices, so one with paid invoices
+          can't go (5.5): the dialog says so instead of offering Delete. The
+          API refuses too, whatever this page knows. */}
+      {confirmDelete && paidCount > 0 && (
+        <ConfirmDialog
+          title="This client can't be deleted"
+          message={`${client.fullName} has ${paidCount === 1 ? "1 paid invoice" : `${paidCount} paid invoices`}, and paid invoices can't be deleted. Mark ${paidCount === 1 ? "it" : "them"} as unpaid first if this client really has to go.`}
+          onCancel={() => setConfirmDelete(false)}
+        />
+      )}
+      {confirmDelete && paidCount === 0 && (
         <ConfirmDialog
           title="Delete client"
           message={`Delete ${client.fullName}? Their projects, tasks, expenses and invoices will be deleted too. This can't be undone.`}

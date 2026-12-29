@@ -10,6 +10,7 @@ import { UpdateProjectDto } from './dto/update-project.dto';
 import { ClientsService } from '../clients/clients.service';
 import { assertDateRange } from '../common/utils/dates';
 import { DEFAULT_CURRENCY } from '../common/currency/currency';
+import { paidInvoicesBlock } from '../invoices/invoice-lock';
 import { PaginatedResult } from '../common/dto/pagination.dto';
 import { ProjectListQueryDto } from '../common/dto/list-query.dto';
 import {
@@ -233,6 +234,14 @@ export class ProjectsService {
 
   async remove(userId: string, id: string): Promise<void> {
     const project = await this.findOne(userId, id);
+    // Deleting a project unlinks its invoices (ON DELETE SET NULL), which
+    // would change a paid invoice's project line: refused instead (5.5).
+    paidInvoicesBlock(
+      'project',
+      await this.invoicesRepository.count({
+        where: { userId, projectId: id, status: InvoiceStatus.PAID },
+      }),
+    );
     await this.projectsRepository.remove(project);
   }
 }

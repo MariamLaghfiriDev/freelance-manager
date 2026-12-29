@@ -7,6 +7,7 @@ import { UpdateClientDto } from './dto/update-client.dto';
 import { Project } from '../projects/project.entity';
 import { Invoice, InvoiceStatus } from '../invoices/invoice.entity';
 import { PaginatedResult } from '../common/dto/pagination.dto';
+import { paidInvoicesBlock } from '../invoices/invoice-lock';
 import { ClientListQueryDto } from '../common/dto/list-query.dto';
 import {
   aggregateMap,
@@ -150,6 +151,14 @@ export class ClientsService {
 
   async remove(userId: string, id: string): Promise<void> {
     const client = await this.findOne(userId, id);
+    // Deleting a client takes its invoices with it (ON DELETE CASCADE), so a
+    // client with paid invoices would be a way round their lock (5.5).
+    paidInvoicesBlock(
+      'client',
+      await this.invoicesRepository.count({
+        where: { userId, clientId: id, status: InvoiceStatus.PAID },
+      }),
+    );
     await this.clientsRepository.remove(client);
   }
 }

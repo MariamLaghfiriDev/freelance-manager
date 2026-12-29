@@ -501,6 +501,17 @@ export function InvoiceEditor({
           aria-label="Invoice details"
           className="min-w-0 grow-[999] basis-[600px] rounded-[14px] border border-rule bg-paper p-5 sm:p-[26px]"
         >
+          {/* Sent and overdue stay editable (roadmap 5.5), but the client
+              may be holding the old version. */}
+          {editing && (invoice?.status === "sent" || invoice?.status === "overdue") && (
+            <p
+              role="note"
+              className="mb-5 rounded-[9px] border border-mark bg-mark/25 px-4 py-3 text-sm text-ink"
+            >
+              This invoice has already been sent: the client may already have
+              this version. If you change it, send them the new one.
+            </p>
+          )}
           <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
             <SelectField
               label="Client"
